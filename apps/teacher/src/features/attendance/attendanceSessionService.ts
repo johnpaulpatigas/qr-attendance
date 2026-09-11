@@ -572,3 +572,152 @@ export async function fetchAttendanceSummary(
     unrecorded_count: unrecorded,
   };
 }
+
+export async function fetchClassDayRecords(
+  classId: string,
+  attendanceDate: string
+): Promise<AttendanceRecordWithStudent[]> {
+  const client = getSupabaseClient();
+  const cacheKey = `teacher_cached_day_records_${classId}_${attendanceDate}`;
+
+  if (!isNetworkOnline()) {
+    return AppStorage.getJSON<AttendanceRecordWithStudent[]>(cacheKey, []);
+  }
+
+  try {
+    const { data, error } = await withNetworkTimeout(
+      client
+        .from('attendance')
+        .select(
+          `
+          *,
+          students (
+            id,
+            lrn,
+            first_name,
+            last_name,
+            middle_name,
+            suffix
+          )
+        `
+        )
+        .eq('class_id', classId)
+        .eq('attendance_date', attendanceDate)
+        .order('recorded_at', { ascending: false }),
+      4000
+    );
+
+    if (!error && data) {
+      interface AttendanceRecordJoinRow extends AttendanceRecord {
+        students?: {
+          id: string;
+          lrn: string;
+          first_name: string;
+          last_name: string;
+          middle_name: string | null;
+          suffix: string | null;
+        } | null;
+      }
+
+      const records: AttendanceRecordWithStudent[] = (
+        data as unknown as AttendanceRecordJoinRow[]
+      ).map((d) => ({
+        ...d,
+        student: d.students || undefined,
+      }));
+
+      AppStorage.setJSON(cacheKey, records);
+      return records;
+    }
+  } catch {
+    // Offline fallback
+  }
+
+  return AppStorage.getJSON<AttendanceRecordWithStudent[]>(cacheKey, []);
+}
+
+export interface DayAttendanceSummary {
+  total_students: number;
+  time_in_count: number;
+  late_count: number;
+  time_out_count: number;
+  unrecorded_count: number;
+}
+
+export async function fetchClassDaySummary(
+  classId: string,
+  attendanceDate: string,
+  existingRecords?: AttendanceRecordWithStudent[]
+): Promise<DayAttendanceSummary> {
+  const client = getSupabaseClient();
+  const records = existingRecords ?? (await fetchClassDayRecords(classId, attendanceDate));
+
+  const queuedScans = getQueuedScans().filter(
+    (s) => s.payload.class_id === classId && s.payload.attendance_date === attendanceDate
+  );
+
+  let timeInCount = 0;
+  let lateCount = 0;
+  let timeOutCount = 0;
+  const timedInStudentIds = new Set<string>();
+
+  records.forEach((r) => {
+    const isTimeIn = r.attendance_type === 'time_in';
+    const isTimeOut = r.attendance_type === 'time_out';
+    if (isTimeIn) {
+      timedInStudentIds.add(r.student_id);
+      if (r.status === 'late') {
+        lateCount++;
+      } else {
+        timeInCount++;
+      }
+    } else if (isTimeOut) {
+      timeOutCount++;
+    }
+  });
+
+  queuedScans.forEach((q) => {
+    const isTimeIn = q.payload.attendance_type === 'time_out' ? false : true;
+    const studentId = q.payload.qr_payload;
+    if (isTimeIn && !timedInStudentIds.has(studentId)) {
+      timedInStudentIds.add(studentId);
+      if (q.payload.status === 'late') lateCount++;
+      else timeInCount++;
+    } else if (!isTimeIn) {
+      timeOutCount++;
+    }
+  });
+
+  let total = 0;
+  if (isNetworkOnline()) {
+    try {
+      const { count, error } = await withNetworkTimeout(
+        client
+          .from('students')
+          .select('*', { count: 'exact', head: true })
+          .eq('section_id', classId),
+        3000
+      );
+      if (!error && typeof count === 'number') {
+        total = count;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (total === 0) {
+    const cachedRoster = getCachedClassRoster(classId);
+    total = cachedRoster.length > 0 ? cachedRoster.length : timedInStudentIds.size;
+  }
+
+  const unrecorded = Math.max(0, total - timedInStudentIds.size);
+
+  return {
+    total_students: total,
+    time_in_count: timeInCount,
+    late_count: lateCount,
+    time_out_count: timeOutCount,
+    unrecorded_count: unrecorded,
+  };
+}

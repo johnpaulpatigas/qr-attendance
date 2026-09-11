@@ -44,7 +44,7 @@ qr-attendance/
 ### 2. Parent & Student Portal (apps/parent — Port 3001)
 
 - **Multi-Child Switching:** Parents with multiple enrolled children can switch active profiles seamlessly.
-- **Today's Live Status:** Real-time view of daily morning and afternoon scans, exact time-in timestamps, and recording teacher name.
+- **Today's Live Status:** Real-time view of daily Time In and Time Out scans, exact timestamps, and recording teacher name.
 - **Monthly Attendance History:** Chronological log of past attendance records with status badges and notes.
 - **Punctuality & Attendance Statistics:** Cumulative attendance rate %, tardiness rate %, total school days, and present/late/absent counters.
 - **FCM Push Notifications & Delivery Logs:** Real-time background notifications delivered via Service Worker whenever a student's QR is scanned.

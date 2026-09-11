@@ -9,10 +9,11 @@ export interface ManualAttendanceModalProps {
   isOpen: boolean;
   onClose: () => void;
   students: StudentWithSection[];
-  sessionId: string;
+  sessionId?: string;
   classId: string;
   attendanceDate: string;
   sessionType?: SessionType;
+  attendanceType?: 'time_in' | 'time_out';
   onRecordUpdated: () => void;
 }
 
@@ -23,11 +24,12 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
   sessionId,
   classId,
   attendanceDate,
-  sessionType = 'morning',
+  attendanceType: initialType = 'time_in',
   onRecordUpdated,
 }) => {
   const { user, profile } = useAuth();
   const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id || '');
+  const [attendanceType, setAttendanceType] = useState<'time_in' | 'time_out'>(initialType);
   const [status, setStatus] = useState<AttendanceStatus>('present');
   const [reason, setReason] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -49,12 +51,43 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
       const client = getSupabaseClient();
       const studentId = selectedStudentId || students[0]?.id;
 
+      // Resolve session for target class, date, and attendance_type
+      let resolvedSessionId = sessionId;
+      const { data: sessData } = await client
+        .from('attendance_sessions')
+        .select('id')
+        .eq('class_id', classId)
+        .eq('attendance_date', attendanceDate)
+        .eq('session_type', attendanceType)
+        .maybeSingle();
+
+      if (sessData) {
+        resolvedSessionId = sessData.id;
+      } else {
+        const { data: createdSess } = await client
+          .from('attendance_sessions')
+          .insert({
+            class_id: classId,
+            teacher_id: user?.id || 'teacher',
+            attendance_date: attendanceDate,
+            session_type: attendanceType,
+            started_at: new Date().toISOString(),
+          })
+          .select('id')
+          .single();
+        if (createdSess) resolvedSessionId = createdSess.id;
+      }
+
+      if (!resolvedSessionId) {
+        resolvedSessionId = `manual_sess_${Date.now()}`;
+      }
+
       const attendanceData = {
         student_id: studentId,
         class_id: classId,
-        attendance_session_id: sessionId,
+        attendance_session_id: resolvedSessionId,
         attendance_date: attendanceDate,
-        attendance_type: sessionType,
+        attendance_type: attendanceType,
         status: status,
         recorded_by: user?.id || '',
         source: 'manual' as const,
@@ -65,7 +98,7 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
       const { data: record, error: attError } = await client
         .from('attendance')
         .upsert(attendanceData, {
-          onConflict: 'student_id,attendance_session_id',
+          onConflict: 'student_id,attendance_date,attendance_type',
         })
         .select()
         .single();
@@ -84,7 +117,7 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
           metadata: {
             reason: reason.trim(),
             changed_to: status,
-            session_type: sessionType,
+            attendance_type: attendanceType,
             teacher_name: profile?.full_name || 'Teacher',
           },
         });
@@ -101,9 +134,10 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
           {
             qr_payload: targetStudent?.qr_identifier || `ATTENDANCE:${studentId}`,
             class_id: classId,
-            session_id: sessionId,
+            session_id: sessionId || `offline_sess_${classId}_${attendanceDate}_${attendanceType}`,
             attendance_date: attendanceDate,
-            session_type: sessionType,
+            session_type: attendanceType,
+            attendance_type: attendanceType,
             status: status,
             source: 'manual',
             notes: reason.trim(),
@@ -153,6 +187,20 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
                 {st.last_name}, {st.first_name} ({st.lrn})
               </option>
             ))}
+          </Select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">
+            Attendance Action
+          </label>
+          <Select
+            value={attendanceType}
+            onChange={(e) => setAttendanceType(e.target.value as 'time_in' | 'time_out')}
+            disabled={isLoading}
+          >
+            <option value="time_in">Time In (Arrival)</option>
+            <option value="time_out">Time Out (Departure)</option>
           </Select>
         </div>
 

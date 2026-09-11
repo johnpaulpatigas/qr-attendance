@@ -44,7 +44,7 @@ describe('Offline Attendance Queue Service', () => {
     class_id: 'class-123',
     session_id: 'sess-456',
     attendance_date: '2026-08-25',
-    session_type: 'morning',
+    session_type: 'time_in',
     status: 'present',
   };
 

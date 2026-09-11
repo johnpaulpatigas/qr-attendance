@@ -21,15 +21,17 @@ interface StudentQueryResult {
 
 /**
  * Calculates standard attendance status based on session type, date, and scan time.
- * - Morning session cutoff: 7:45 AM of the attendance date.
- * - Afternoon session cutoff: 1:15 PM of the attendance date.
- * Scans occurring after the session cutoff are marked 'late'.
+ * - Time In cutoff: 7:45 AM of the attendance date. Scans after 7:45 AM are marked 'late'.
+ * - Time Out: Always marked 'present'.
  */
 export function calculateAttendanceStatus(
-  sessionType: SessionType,
+  sessionType: SessionType = 'time_in',
   attendanceDateStr: string,
   scanTime: Date = new Date()
 ): AttendanceStatus {
+  if (sessionType === 'time_out') {
+    return 'present';
+  }
   if (!attendanceDateStr) {
     return 'present';
   }
@@ -39,17 +41,9 @@ export function calculateAttendanceStatus(
     return 'present';
   }
 
-  if (sessionType === 'morning') {
-    const cutoff = new Date(year, month - 1, day, 7, 45, 59, 999);
-    return scanTime.getTime() > cutoff.getTime() ? 'late' : 'present';
-  }
-
-  if (sessionType === 'afternoon') {
-    const cutoff = new Date(year, month - 1, day, 13, 15, 59, 999);
-    return scanTime.getTime() > cutoff.getTime() ? 'late' : 'present';
-  }
-
-  return 'present';
+  // Cutoff at 7:45 AM for time_in
+  const cutoff = new Date(year, month - 1, day, 7, 45, 59, 999);
+  return scanTime.getTime() > cutoff.getTime() ? 'late' : 'present';
 }
 
 function handleOfflineQueueing(
@@ -61,16 +55,26 @@ function handleOfflineQueueing(
     ? `${cachedStudent.first_name} ${cachedStudent.last_name}`
     : 'Student';
   const scanTime = new Date();
+  const effectiveType: SessionType =
+    payload.attendance_type || payload.session_type || 'time_in';
+  const typeLabel = effectiveType === 'time_in' ? 'TIME IN' : 'TIME OUT';
   const finalStatus =
     payload.status ||
-    calculateAttendanceStatus(payload.session_type, payload.attendance_date, scanTime);
+    calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
   const timeStr = scanTime.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   });
 
+  const sessionId =
+    payload.session_id ||
+    `offline_sess_${payload.class_id}_${payload.attendance_date}_${effectiveType}`;
+
   const updatedPayload: RecordAttendancePayload = {
     ...payload,
+    session_id: sessionId,
+    session_type: effectiveType,
+    attendance_type: effectiveType,
     status: finalStatus,
   };
 
@@ -82,7 +86,7 @@ function handleOfflineQueueing(
   return {
     success: true,
     status: 'queued_offline',
-    message: `${studentName} marked ${finalStatus.toUpperCase()} (${timeStr}) [${reason}]`,
+    message: `${studentName} marked ${typeLabel} (${timeStr}) [${reason}]`,
     student: cachedStudent
       ? {
           id: cachedStudent.id,
@@ -97,9 +101,9 @@ function handleOfflineQueueing(
       id: `offline_att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       student_id: cachedStudent?.id || '',
       class_id: payload.class_id,
-      attendance_session_id: payload.session_id,
+      attendance_session_id: sessionId,
       attendance_date: payload.attendance_date,
-      attendance_type: payload.session_type,
+      attendance_type: effectiveType,
       subject_name: payload.subject_name || null,
       status: finalStatus,
       recorded_by: payload.recorded_by || '',
@@ -186,12 +190,17 @@ export async function submitAttendanceScan(
       };
     }
 
+    const effectiveType: SessionType =
+      payload.attendance_type || payload.session_type || 'time_in';
+    const typeLabel = effectiveType === 'time_in' ? 'TIME IN' : 'TIME OUT';
+
     const { data: existingAttendance } = await withNetworkTimeout(
       client
         .from('attendance')
         .select('*')
         .eq('student_id', student.id)
-        .eq('attendance_session_id', payload.session_id)
+        .eq('attendance_date', payload.attendance_date)
+        .eq('attendance_type', effectiveType)
         .maybeSingle(),
       3000
     );
@@ -204,7 +213,7 @@ export async function submitAttendanceScan(
       return {
         success: false,
         status: 'already_recorded',
-        message: `${student.first_name} ${student.last_name} was already marked ${existingAttendance.status.toUpperCase()} at ${timeStr}.`,
+        message: `${student.first_name} ${student.last_name} has already recorded ${typeLabel} today at ${timeStr}.`,
         student,
         attendance: existingAttendance,
       };
@@ -226,10 +235,44 @@ export async function submitAttendanceScan(
       teacherId = 'teacher';
     }
 
+    let serverSessionId = payload.session_id;
+    if (!serverSessionId || serverSessionId.startsWith('offline_sess_')) {
+      const { data: existingSession } = await withNetworkTimeout(
+        client
+          .from('attendance_sessions')
+          .select('id')
+          .eq('class_id', payload.class_id || student.section_id)
+          .eq('attendance_date', payload.attendance_date)
+          .eq('session_type', effectiveType)
+          .maybeSingle(),
+        3000
+      );
+
+      if (existingSession) {
+        serverSessionId = existingSession.id;
+      } else {
+        const { data: createdSession } = await withNetworkTimeout(
+          client
+            .from('attendance_sessions')
+            .insert({
+              class_id: payload.class_id || student.section_id,
+              teacher_id: teacherId,
+              attendance_date: payload.attendance_date,
+              session_type: effectiveType,
+              started_at: new Date().toISOString(),
+            })
+            .select('id')
+            .single(),
+          3000
+        );
+        serverSessionId = createdSession?.id || `fallback_${Date.now()}`;
+      }
+    }
+
     const scanTime = new Date();
     const finalStatus: AttendanceStatus =
       payload.status ||
-      calculateAttendanceStatus(payload.session_type, payload.attendance_date, scanTime);
+      calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
 
     const { data: inserted, error: insertError } = await withNetworkTimeout(
       client
@@ -237,9 +280,9 @@ export async function submitAttendanceScan(
         .insert({
           student_id: student.id,
           class_id: student.section_id,
-          attendance_session_id: payload.session_id,
+          attendance_session_id: serverSessionId,
           attendance_date: payload.attendance_date,
-          attendance_type: payload.session_type,
+          attendance_type: effectiveType,
           subject_name: payload.subject_name || null,
           status: finalStatus,
           recorded_by: teacherId,
@@ -256,7 +299,7 @@ export async function submitAttendanceScan(
         return {
           success: false,
           status: 'already_recorded',
-          message: `${student.first_name} ${student.last_name} is already recorded for this session.`,
+          message: `${student.first_name} ${student.last_name} has already recorded ${typeLabel} today.`,
           student,
         };
       }
@@ -273,7 +316,8 @@ export async function submitAttendanceScan(
           timestamp: scanTime.toISOString(),
           metadata: {
             source: 'capacitor_qr_scanner',
-            session_type: payload.session_type,
+            attendance_type: effectiveType,
+            session_type: effectiveType,
           },
         })
       ).catch(() => {});
@@ -288,7 +332,7 @@ export async function submitAttendanceScan(
     return {
       success: true,
       status: 'recorded',
-      message: `${studentName} marked ${finalStatus.toUpperCase()} (${timeStr})`,
+      message: `${studentName} marked ${typeLabel} at ${timeStr}`,
       student: {
         id: student.id,
         lrn: student.lrn,

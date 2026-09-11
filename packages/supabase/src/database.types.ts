@@ -231,7 +231,7 @@ export type Database = {
           class_id: string;
           teacher_id: string;
           attendance_date: string;
-          session_type: 'morning' | 'afternoon';
+          session_type: 'time_in' | 'time_out';
           subject_name: string | null;
           started_at: string;
           ended_at: string | null;
@@ -242,7 +242,7 @@ export type Database = {
           class_id: string;
           teacher_id: string;
           attendance_date: string;
-          session_type: 'morning' | 'afternoon';
+          session_type: 'time_in' | 'time_out';
           subject_name?: string | null;
           started_at?: string;
           ended_at?: string | null;
@@ -253,7 +253,7 @@ export type Database = {
           class_id?: string;
           teacher_id?: string;
           attendance_date?: string;
-          session_type?: 'morning' | 'afternoon';
+          session_type?: 'time_in' | 'time_out';
           subject_name?: string | null;
           started_at?: string;
           ended_at?: string | null;
@@ -268,7 +268,7 @@ export type Database = {
           class_id: string;
           attendance_session_id: string;
           attendance_date: string;
-          attendance_type: 'morning' | 'afternoon';
+          attendance_type: 'time_in' | 'time_out';
           subject_name: string | null;
           status: 'present' | 'late' | 'absent' | 'excused';
           recorded_at: string;
@@ -284,9 +284,9 @@ export type Database = {
           class_id: string;
           attendance_session_id: string;
           attendance_date: string;
-          attendance_type: 'morning' | 'afternoon';
+          attendance_type: 'time_in' | 'time_out';
           subject_name?: string | null;
-          status: 'present' | 'late' | 'absent' | 'excused';
+          status?: 'present' | 'late' | 'absent' | 'excused';
           recorded_at?: string;
           recorded_by: string;
           source?: 'qr_scan' | 'manual' | 'import' | 'correction';
@@ -300,7 +300,7 @@ export type Database = {
           class_id?: string;
           attendance_session_id?: string;
           attendance_date?: string;
-          attendance_type?: 'morning' | 'afternoon';
+          attendance_type?: 'time_in' | 'time_out';
           subject_name?: string | null;
           status?: 'present' | 'late' | 'absent' | 'excused';
           recorded_at?: string;
@@ -492,7 +492,7 @@ export type Database = {
     };
     Enums: {
       user_role: 'teacher' | 'admin' | 'parent' | 'student';
-      session_type: 'morning' | 'afternoon';
+      session_type: 'time_in' | 'time_out';
       attendance_status: 'present' | 'late' | 'absent' | 'excused';
       attendance_source: 'qr_scan' | 'manual' | 'import' | 'correction';
       notification_type: 'attendance_present' | 'attendance_late' | 'attendance_absent' | 'general';

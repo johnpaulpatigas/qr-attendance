@@ -3,6 +3,7 @@ import type {
   RecordAttendanceResponse,
   QueuedAttendanceScan,
   OfflineSyncSummary,
+  SessionType,
 } from '@qr-attendance/types';
 import { parseQrPayload } from '@qr-attendance/validation';
 import {
@@ -298,12 +299,15 @@ export async function syncOfflineQueue(
         // 1. Resolve or create attendance_sessions record on server if missing or offline-generated
         if (!serverSessionId || serverSessionId.startsWith('offline_sess_')) {
           try {
+            const effectiveType: SessionType =
+              item.payload.attendance_type || item.payload.session_type || 'time_in';
+
             let sessionQuery = client
               .from('attendance_sessions')
               .select('id')
               .eq('class_id', item.payload.class_id)
               .eq('attendance_date', item.payload.attendance_date)
-              .eq('session_type', item.payload.session_type);
+              .eq('session_type', effectiveType);
 
             if (item.payload.subject_name) {
               sessionQuery = sessionQuery.eq('subject_name', item.payload.subject_name);
@@ -329,7 +333,7 @@ export async function syncOfflineQueue(
                     class_id: item.payload.class_id,
                     teacher_id: teacherId,
                     attendance_date: item.payload.attendance_date,
-                    session_type: item.payload.session_type,
+                    session_type: effectiveType,
                     subject_name: item.payload.subject_name || null,
                     started_at: item.scanned_at || new Date().toISOString(),
                   })
@@ -411,13 +415,17 @@ export async function syncOfflineQueue(
             } | null;
 
             if (student) {
+              const effectiveType: SessionType =
+                item.payload.attendance_type || item.payload.session_type || 'time_in';
+
               const { error: insertError } = await withNetworkTimeout(
                 client.from('attendance').insert({
                   student_id: student.id,
                   class_id: item.payload.class_id || student.section_id,
-                  attendance_session_id: serverSessionId,
+                  attendance_session_id:
+                    serverSessionId || '00000000-0000-0000-0000-000000000000',
                   attendance_date: item.payload.attendance_date,
-                  attendance_type: item.payload.session_type,
+                  attendance_type: effectiveType,
                   subject_name: item.payload.subject_name || null,
                   status: item.payload.status || 'present',
                   recorded_by: item.payload.recorded_by || currentAuthUserId || '',

@@ -1,11 +1,12 @@
-import { AttendanceRecord, AttendanceStatus, SessionType } from './attendance';
+import { AttendanceRecord, AttendanceStatus, SessionType, AttendanceType } from './attendance';
 
 export interface RecordAttendancePayload {
   qr_payload: string; // e.g. "ATTENDANCE:<uuid>"
   class_id: string;
-  session_id: string;
+  session_id?: string;
   attendance_date: string;
-  session_type: SessionType;
+  session_type?: SessionType;
+  attendance_type?: AttendanceType;
   subject_name?: string | null;
   status?: AttendanceStatus; // Defaults to 'present' or calculated based on time
   source?: import('./attendance').AttendanceSource;

@@ -9,11 +9,13 @@ const corsHeaders = {
 interface RecordAttendancePayload {
   qr_payload: string;
   class_id: string;
-  session_id: string;
+  session_id?: string;
   attendance_date: string;
-  session_type: 'morning' | 'afternoon';
+  session_type?: 'time_in' | 'time_out';
+  attendance_type?: 'time_in' | 'time_out';
   status?: 'present' | 'late' | 'absent' | 'excused';
   client_event_id?: string;
+  subject_name?: string | null;
 }
 
 serve(async (req) => {
@@ -80,9 +82,13 @@ serve(async (req) => {
       session_id,
       attendance_date,
       session_type,
+      attendance_type,
       status = 'present',
       subject_name,
     } = body;
+
+    const effectiveType: 'time_in' | 'time_out' =
+      attendance_type || session_type || 'time_in';
 
     if (profile.role !== 'admin') {
       const { data: classSection, error: classError } = await supabase
@@ -203,17 +209,24 @@ serve(async (req) => {
       .from('attendance')
       .select('*')
       .eq('student_id', student.id)
-      .eq('attendance_session_id', session_id)
+      .eq('attendance_date', attendance_date)
+      .eq('attendance_type', effectiveType)
       .maybeSingle();
 
     const studentFullName = `${student.first_name} ${student.last_name}`.trim();
+    const typeLabel =
+      effectiveType === 'time_in'
+        ? 'TIME IN'
+        : effectiveType === 'time_out'
+          ? 'TIME OUT'
+          : effectiveType.toUpperCase();
 
     if (existingAttendance) {
       return new Response(
         JSON.stringify({
-          success: true,
+          success: false,
           status: 'already_recorded',
-          message: `Already Recorded: ${studentFullName} was marked ${existingAttendance.status.toUpperCase()} at ${new Date(existingAttendance.recorded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`,
+          message: `Already Recorded: ${studentFullName} has already recorded ${typeLabel} today at ${new Date(existingAttendance.recorded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`,
           student: {
             id: student.id,
             lrn: student.lrn,
@@ -228,12 +241,41 @@ serve(async (req) => {
       );
     }
 
+    let serverSessionId = session_id;
+    if (!serverSessionId || serverSessionId.startsWith('offline_sess_')) {
+      const { data: sessionData } = await supabase
+        .from('attendance_sessions')
+        .select('id')
+        .eq('class_id', class_id)
+        .eq('attendance_date', attendance_date)
+        .eq('session_type', effectiveType)
+        .maybeSingle();
+
+      if (sessionData) {
+        serverSessionId = sessionData.id;
+      } else {
+        const { data: newSession } = await supabase
+          .from('attendance_sessions')
+          .insert({
+            class_id: class_id,
+            teacher_id: user.id,
+            attendance_date: attendance_date,
+            session_type: effectiveType,
+            started_at: new Date().toISOString(),
+          })
+          .select('id')
+          .single();
+
+        serverSessionId = newSession?.id;
+      }
+    }
+
     const newAttendance = {
       student_id: student.id,
       class_id: class_id,
-      attendance_session_id: session_id,
+      attendance_session_id: serverSessionId,
       attendance_date: attendance_date,
-      attendance_type: session_type,
+      attendance_type: effectiveType,
       subject_name: subject_name || null,
       status: status,
       recorded_by: user.id,
@@ -248,6 +290,24 @@ serve(async (req) => {
       .single();
 
     if (insertError) {
+      if (insertError.code === '23505') {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            status: 'already_recorded',
+            message: `Already Recorded: ${studentFullName} has already recorded ${typeLabel} today.`,
+            student: {
+              id: student.id,
+              lrn: student.lrn,
+              first_name: student.first_name,
+              last_name: student.last_name,
+              middle_name: student.middle_name,
+              suffix: student.suffix,
+            },
+          }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
       return new Response(
         JSON.stringify({ success: false, status: 'error', message: insertError.message }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -262,7 +322,8 @@ serve(async (req) => {
       timestamp: new Date().toISOString(),
       metadata: {
         source: 'qr_scan',
-        session_type: session_type,
+        attendance_type: effectiveType,
+        session_type: effectiveType,
         teacher_name: profile.full_name,
       },
     });
@@ -274,6 +335,7 @@ serve(async (req) => {
             student_id: student.id,
             attendance_id: attendanceRecord.id,
             status: status,
+            attendance_type: effectiveType,
             recorded_at: attendanceRecord.recorded_at,
           },
         })
@@ -288,7 +350,7 @@ serve(async (req) => {
       JSON.stringify({
         success: true,
         status: 'recorded',
-        message: `${studentFullName} marked ${status.toUpperCase()} (${recordedTime})`,
+        message: `${studentFullName} marked ${typeLabel} at ${recordedTime}`,
         student: {
           id: student.id,
           lrn: student.lrn,

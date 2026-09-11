@@ -258,18 +258,18 @@ export const TodayAttendancePage: React.FC = () => {
             </CardContent>
           </Card>
 
-          {/* Symmetrical Session Cards (Morning & Afternoon) */}
+          {/* Attendance Cards (Time In & Time Out) */}
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             <SessionCard
-              sessionTitle="Morning Session"
-              record={status.morningRecord}
+              sessionTitle="Time In (Arrival)"
+              record={status.timeInRecord || null}
               gradeLevel={activeChild.grade_level}
               sectionName={activeChild.section_name}
               defaultAdviser={status.recordedByTeacherName}
             />
             <SessionCard
-              sessionTitle="Afternoon Session"
-              record={status.afternoonRecord}
+              sessionTitle="Time Out (Departure)"
+              record={status.timeOutRecord || null}
               gradeLevel={activeChild.grade_level}
               sectionName={activeChild.section_name}
               defaultAdviser={status.recordedByTeacherName}

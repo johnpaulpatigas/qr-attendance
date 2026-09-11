@@ -114,7 +114,15 @@ export const AttendanceHistoryPage: React.FC = () => {
                         year: 'numeric',
                       })}
                     </TableCell>
-                    <TableCell className="capitalize">{rec.attendance_type}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={rec.attendance_type === 'time_in' ? 'outline' : 'info'}
+                        size="sm"
+                        className="font-medium"
+                      >
+                        {rec.attendance_type === 'time_in' ? 'Time In' : 'Time Out'}
+                      </Badge>
+                    </TableCell>
                     <TableCell className="font-mono text-xs">
                       {new Date(rec.recorded_at).toLocaleTimeString([], {
                         hour: '2-digit',

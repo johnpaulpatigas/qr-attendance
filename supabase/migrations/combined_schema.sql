@@ -738,7 +738,7 @@ CREATE POLICY "Service role full access on student_parents"
 
 -- 1. Create Enums
 DO $$ BEGIN
-  CREATE TYPE public.session_type AS ENUM ('morning', 'afternoon');
+  CREATE TYPE public.session_type AS ENUM ('time_in', 'time_out');
 EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;
@@ -775,7 +775,7 @@ CREATE TABLE IF NOT EXISTS public.attendance_sessions (
   class_id UUID NOT NULL REFERENCES public.class_sections(id) ON DELETE CASCADE,
   teacher_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
   attendance_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  session_type public.session_type NOT NULL DEFAULT 'morning',
+  session_type public.session_type NOT NULL DEFAULT 'time_in',
   started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ended_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -789,7 +789,7 @@ CREATE TABLE IF NOT EXISTS public.attendance (
   class_id UUID NOT NULL REFERENCES public.class_sections(id) ON DELETE CASCADE,
   attendance_session_id UUID NOT NULL REFERENCES public.attendance_sessions(id) ON DELETE CASCADE,
   attendance_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  attendance_type public.session_type NOT NULL DEFAULT 'morning',
+  attendance_type public.session_type NOT NULL DEFAULT 'time_in',
   status public.attendance_status NOT NULL DEFAULT 'present',
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   recorded_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,

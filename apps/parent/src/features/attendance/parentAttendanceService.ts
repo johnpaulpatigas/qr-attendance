@@ -9,8 +9,8 @@ export interface AttendanceRecordWithTeacher extends AttendanceRecord {
 
 export interface TodayStudentStatus {
   hasScannedToday: boolean;
-  morningRecord: AttendanceRecordWithTeacher | null;
-  afternoonRecord: AttendanceRecordWithTeacher | null;
+  timeInRecord: AttendanceRecordWithTeacher | null;
+  timeOutRecord: AttendanceRecordWithTeacher | null;
   overallStatus: AttendanceStatus | 'unrecorded';
   lastRecordedAt: string | null;
   recordedByTeacherName: string | null;
@@ -100,8 +100,8 @@ export async function fetchTodayAttendance(
 
       return {
         hasScannedToday: false,
-        morningRecord: null,
-        afternoonRecord: null,
+        timeInRecord: null,
+        timeOutRecord: null,
         overallStatus: 'unrecorded',
         lastRecordedAt: null,
         recordedByTeacherName: null,
@@ -111,8 +111,8 @@ export async function fetchTodayAttendance(
     if (!data || data.length === 0) {
       const defaultStatus: TodayStudentStatus = {
         hasScannedToday: false,
-        morningRecord: null,
-        afternoonRecord: null,
+        timeInRecord: null,
+        timeOutRecord: null,
         overallStatus: 'unrecorded',
         lastRecordedAt: null,
         recordedByTeacherName: null,
@@ -134,15 +134,15 @@ export async function fetchTodayAttendance(
       })
     );
 
-    const morning = records.find((r) => r.attendance_type === 'morning') || null;
-    const afternoon = records.find((r) => r.attendance_type === 'afternoon') || null;
-    const primary = afternoon || morning;
+    const timeIn = records.find((r) => r.attendance_type === 'time_in') || null;
+    const timeOut = records.find((r) => r.attendance_type === 'time_out') || null;
+    const primary = timeOut || timeIn;
 
     const result: TodayStudentStatus = {
       hasScannedToday: records.length > 0,
-      morningRecord: morning,
-      afternoonRecord: afternoon,
-      overallStatus: primary ? primary.status : 'unrecorded',
+      timeInRecord: timeIn,
+      timeOutRecord: timeOut,
+      overallStatus: timeIn ? timeIn.status : primary ? primary.status : 'unrecorded',
       lastRecordedAt: primary ? primary.recorded_at : null,
       recordedByTeacherName: primary?.teacher_name || 'Class Adviser',
     };
@@ -155,8 +155,8 @@ export async function fetchTodayAttendance(
 
     return {
       hasScannedToday: false,
-      morningRecord: null,
-      afternoonRecord: null,
+      timeInRecord: null,
+      timeOutRecord: null,
       overallStatus: 'unrecorded',
       lastRecordedAt: null,
       recordedByTeacherName: null,

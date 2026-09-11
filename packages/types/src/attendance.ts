@@ -1,4 +1,5 @@
-export type SessionType = 'morning' | 'afternoon';
+export type SessionType = 'time_in' | 'time_out';
+export type AttendanceType = 'time_in' | 'time_out';
 export type AttendanceStatus = 'present' | 'late' | 'absent' | 'excused';
 export type AttendanceSource = 'qr_scan' | 'manual' | 'import' | 'correction';
 export type AttendanceEventType =
@@ -28,7 +29,7 @@ export interface AttendanceRecord {
   class_id: string; // References class_sections.id
   attendance_session_id: string; // References attendance_sessions.id
   attendance_date: string; // YYYY-MM-DD
-  attendance_type: SessionType;
+  attendance_type: AttendanceType;
   status: AttendanceStatus;
   recorded_at: string;
   recorded_by: string; // References profiles.id (teacher/admin)

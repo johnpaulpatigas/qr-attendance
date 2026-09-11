@@ -6,7 +6,6 @@ import {
   Users,
   CheckCircle2,
   Clock,
-  XCircle,
   HelpCircle,
   UserCheck,
   Edit3,
@@ -14,33 +13,46 @@ import {
   WifiOff,
   RefreshCw,
   CloudOff,
+  AlertCircle,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent, Button, Select, Badge } from '@qr-attendance/ui';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  Button,
+  Select,
+  Badge,
+  Modal,
+} from '@qr-attendance/ui';
 import type {
   ClassSectionWithDetails,
-  AttendanceSession,
-  AttendanceSummary,
   AttendanceRecordWithStudent,
-  SessionType,
   StudentWithSection,
 } from '@qr-attendance/types';
 import { QrScanner } from '../features/attendance/QrScanner';
 import {
   fetchClassSections,
   getCachedSectionsSync,
-  getOrCreateAttendanceSession,
-  fetchAttendanceSummary,
-  fetchSessionRecords,
+  fetchClassDayRecords,
+  fetchClassDaySummary,
+  type DayAttendanceSummary,
 } from '../features/attendance/attendanceSessionService';
 import { submitAttendanceScan } from '../features/attendance/attendanceRecorderService';
-import { syncOfflineQueue, cacheClassRoster } from '../features/attendance/offlineQueueService';
+import {
+  syncOfflineQueue,
+  cacheClassRoster,
+  findCachedStudent,
+} from '../features/attendance/offlineQueueService';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { useAppBackButton } from '../hooks/useAppBackButton';
 import { fetchStudents } from '../features/students/studentService';
-import { formatGradeSection } from '@qr-attendance/validation';
+import { formatGradeSection, parseQrPayload, getUtc8DateString } from '@qr-attendance/validation';
 import { ManualAttendanceModal } from '../features/attendance/ManualAttendanceModal';
 import { useAuth } from '../features/auth';
-import { getUtc8DateString } from '@qr-attendance/validation';
+import { getSupabaseClient } from '@qr-attendance/supabase';
 
 function playScanTone(type: 'success' | 'duplicate' | 'error') {
   try {
@@ -81,6 +93,20 @@ function playScanTone(type: 'success' | 'duplicate' | 'error') {
   }
 }
 
+interface ScanPromptData {
+  student: {
+    id: string;
+    lrn: string;
+    first_name: string;
+    last_name: string;
+    middle_name?: string | null;
+    suffix?: string | null;
+  };
+  decodedPayload: string;
+  existingTimeIn: AttendanceRecordWithStudent | null;
+  existingTimeOut: AttendanceRecordWithStudent | null;
+}
+
 export const AttendancePage: React.FC = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -90,11 +116,6 @@ export const AttendancePage: React.FC = () => {
     searchParams.get('class_id') ||
     searchParams.get('classId') ||
     '';
-  const urlSubject = searchParams.get('subject');
-  const urlSession =
-    searchParams.get('session') ||
-    searchParams.get('session_type') ||
-    searchParams.get('sessionType');
   const urlDate = searchParams.get('date');
   const autoScan = searchParams.get('scan') === 'true' || searchParams.get('start') === 'true';
 
@@ -105,19 +126,13 @@ export const AttendancePage: React.FC = () => {
   const [selectedClassId, setSelectedClassId] = useState(
     urlSection || (initialSections.length > 0 ? initialSections[0].id : '')
   );
-  const [sessionType, setSessionType] = useState<SessionType>(
-    urlSession === 'morning' || urlSession === 'afternoon' ? urlSession : 'morning'
-  );
   const [attendanceDate, setAttendanceDate] = useState(urlDate || getUtc8DateString());
 
-  const [selectedSubject, setSelectedSubject] = useState<string>(urlSubject || '');
-
-  const [activeSession, setActiveSession] = useState<AttendanceSession | null>(null);
-  const [summary, setSummary] = useState<AttendanceSummary>({
+  const [summary, setSummary] = useState<DayAttendanceSummary>({
     total_students: 0,
-    present_count: 0,
+    time_in_count: 0,
     late_count: 0,
-    absent_count: 0,
+    time_out_count: 0,
     unrecorded_count: 0,
   });
 
@@ -126,9 +141,17 @@ export const AttendancePage: React.FC = () => {
   const [studentsInClass, setStudentsInClass] = useState<StudentWithSection[]>([]);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
 
+  // Scan Action Prompt Modal State
+  const [scanPrompt, setScanPrompt] = useState<ScanPromptData | null>(null);
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+
   // Android back button: stop camera scanner or close modal first
   useAppBackButton({
     onCustomBack: () => {
+      if (scanPrompt) {
+        setScanPrompt(null);
+        return true;
+      }
       if (isScanning) {
         setIsScanning(false);
         return true;
@@ -141,7 +164,7 @@ export const AttendancePage: React.FC = () => {
     },
   });
 
-  // Scan feedback state
+  // Scan feedback banner state
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'duplicate' | 'error' | 'offline';
     title: string;
@@ -176,49 +199,19 @@ export const AttendancePage: React.FC = () => {
       searchParams.get('section') ||
       searchParams.get('class_id') ||
       searchParams.get('classId');
-    const querySubject = searchParams.get('subject');
-    const querySession =
-      searchParams.get('session') ||
-      searchParams.get('session_type') ||
-      searchParams.get('sessionType');
     const queryDate = searchParams.get('date');
 
     if (querySection && sections.some((s) => s.id === querySection)) {
       setSelectedClassId(querySection);
-    }
-    if (querySubject !== null && querySubject !== undefined) {
-      setSelectedSubject(querySubject);
-    }
-    if (querySession === 'morning' || querySession === 'afternoon') {
-      setSessionType(querySession);
     }
     if (queryDate) {
       setAttendanceDate(queryDate);
     }
   }, [searchParams, sections]);
 
-  // Update default subject when selected class changes if not specified in searchParams
-  useEffect(() => {
-    if (!selectedClassId || sections.length === 0) return;
-    const querySubject = searchParams.get('subject');
-    if (querySubject !== null && querySubject !== undefined) {
-      setSelectedSubject(querySubject);
-      return;
-    }
-
-    const activeSec = sections.find((s) => s.id === selectedClassId);
-    if (activeSec?.my_subject) {
-      setSelectedSubject(activeSec.my_subject.split(',')[0].trim());
-    } else if (activeSec?.my_role === 'adviser') {
-      setSelectedSubject('');
-    }
-  }, [selectedClassId, sections, searchParams]);
-
   const handleClassChange = (newClassId: string) => {
     setSelectedClassId(newClassId);
     const activeSec = sections.find((s) => s.id === newClassId);
-    const defaultSubj = activeSec?.my_subject ? activeSec.my_subject.split(',')[0].trim() : '';
-    setSelectedSubject(defaultSubj);
 
     const nextParams = new URLSearchParams(searchParams);
     if (newClassId) {
@@ -230,29 +223,9 @@ export const AttendancePage: React.FC = () => {
       nextParams.delete('section');
       nextParams.delete('grade');
     }
-    if (defaultSubj) {
-      nextParams.set('subject', defaultSubj);
-    } else {
-      nextParams.delete('subject');
-    }
-    setSearchParams(nextParams, { replace: true });
-  };
-
-  const handleSubjectChange = (newSubject: string) => {
-    setSelectedSubject(newSubject);
-    const nextParams = new URLSearchParams(searchParams);
-    if (newSubject) {
-      nextParams.set('subject', newSubject);
-    } else {
-      nextParams.delete('subject');
-    }
-    setSearchParams(nextParams, { replace: true });
-  };
-
-  const handleSessionTypeChange = (newSession: SessionType) => {
-    setSessionType(newSession);
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('session', newSession);
+    nextParams.delete('subject');
+    nextParams.delete('session');
+    nextParams.delete('session_type');
     setSearchParams(nextParams, { replace: true });
   };
 
@@ -267,34 +240,27 @@ export const AttendancePage: React.FC = () => {
     setSearchParams(nextParams, { replace: true });
   };
 
-  // Initialize active session and load students when section/date/sessionType/subject changes
+  // Initialize day records and load students when section/date changes
   const initSession = useCallback(async () => {
     if (!selectedClassId || !user?.id) {
-      setActiveSession(null);
       setRecentRecords([]);
       setStudentsInClass([]);
+      setSummary({
+        total_students: 0,
+        time_in_count: 0,
+        late_count: 0,
+        time_out_count: 0,
+        unrecorded_count: 0,
+      });
       return;
     }
-
-    const teacherId = user.id;
-    const sess = await getOrCreateAttendanceSession(
-      selectedClassId,
-      attendanceDate,
-      sessionType,
-      teacherId,
-      selectedSubject || null
-    );
-    if (!sess) {
-      setActiveSession(null);
-      return;
-    }
-    setActiveSession(sess);
 
     const [recs, stds] = await Promise.all([
-      fetchSessionRecords(sess.id),
+      fetchClassDayRecords(selectedClassId, attendanceDate),
       fetchStudents({ sectionId: selectedClassId }),
     ]);
-    const summ = await fetchAttendanceSummary(sess.id, selectedClassId, recs);
+
+    const summ = await fetchClassDaySummary(selectedClassId, attendanceDate, recs);
 
     setSummary(summ);
     setRecentRecords(recs);
@@ -316,7 +282,7 @@ export const AttendancePage: React.FC = () => {
         }))
       );
     }
-  }, [selectedClassId, attendanceDate, sessionType, selectedSubject, user]);
+  }, [selectedClassId, attendanceDate, user]);
 
   useEffect(() => {
     initSession();
@@ -356,59 +322,222 @@ export const AttendancePage: React.FC = () => {
     }
   }, [isOnline, queuedCount, isSyncing, handleManualSync]);
 
-  // Handle incoming QR scan
+  // Handle incoming QR scan: Look up student and display Time In / Time Out prompt
   const handleScan = async (decodedPayload: string) => {
-    if (!activeSession || !selectedClassId) return;
+    if (!selectedClassId) return;
 
-    const response = await submitAttendanceScan({
-      qr_payload: decodedPayload,
-      class_id: selectedClassId,
-      session_id: activeSession.id,
-      attendance_date: attendanceDate,
-      session_type: sessionType,
-      subject_name: selectedSubject || null,
-      recorded_by: user?.id,
-    });
+    const parsedQr = parseQrPayload(decodedPayload);
+    const identifier =
+      parsedQr.success && parsedQr.identifier
+        ? parsedQr.identifier
+        : decodedPayload.replace(/^ATTENDANCE:/i, '').trim();
 
-    const studentFullName = response.student
-      ? `${response.student.first_name} ${response.student.last_name}`
-      : 'Student';
-
-    if (response.status === 'recorded' || response.status === 'queued_offline') {
-      const isOfflineQueued = response.status === 'queued_offline';
-      const recordedStatus = response.attendance?.status || 'present';
-      playScanTone('success');
+    if (!identifier) {
+      playScanTone('error');
       setFeedback({
-        type: isOfflineQueued ? 'offline' : 'success',
-        title: isOfflineQueued
-          ? '✓ Saved Offline'
-          : recordedStatus === 'late'
-            ? '✓ Marked Late'
-            : '✓ Attendance Recorded',
-        message: response.message,
-        studentName: studentFullName,
+        type: 'error',
+        title: 'Invalid QR Code',
+        message: 'Empty or malformed student QR code format.',
+      });
+      return;
+    }
+
+    // 1. Locate student in class roster or local cache
+    let matchedStudent: {
+      id: string;
+      lrn: string;
+      first_name: string;
+      last_name: string;
+      middle_name?: string | null;
+      suffix?: string | null;
+    } | null =
+      studentsInClass.find(
+        (s) =>
+          s.qr_identifier === identifier ||
+          s.id === identifier ||
+          s.lrn === identifier
+      ) || null;
+
+    if (!matchedStudent) {
+      const cached = findCachedStudent(selectedClassId, decodedPayload);
+      if (cached) {
+        matchedStudent = {
+          id: cached.id,
+          lrn: cached.lrn,
+          first_name: cached.first_name,
+          last_name: cached.last_name,
+          middle_name: cached.middle_name,
+          suffix: cached.suffix,
+        };
+      }
+    }
+
+    if (!matchedStudent && isOnline) {
+      try {
+        const { data: stdData } = await getSupabaseClient()
+          .from('students')
+          .select('id, lrn, first_name, last_name, middle_name, suffix, section_id')
+          .or(`qr_identifier.eq.${identifier},id.eq.${identifier},lrn.eq.${identifier}`)
+          .maybeSingle();
+
+        if (stdData) {
+          if (stdData.section_id !== selectedClassId) {
+            playScanTone('error');
+            setFeedback({
+              type: 'error',
+              title: 'Student Not Enrolled',
+              message: `${stdData.first_name} ${stdData.last_name} is enrolled in another section.`,
+            });
+            return;
+          }
+          matchedStudent = stdData;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (!matchedStudent) {
+      playScanTone('error');
+      setFeedback({
+        type: 'error',
+        title: 'Student Not Found',
+        message: 'This student QR code is not recognized in this section.',
+      });
+      return;
+    }
+
+    // 2. Check if Time In or Time Out has already been recorded today
+    let existingTimeIn =
+      recentRecords.find(
+        (r) => r.student_id === matchedStudent.id && r.attendance_type === 'time_in'
+      ) || null;
+
+    let existingTimeOut =
+      recentRecords.find(
+        (r) => r.student_id === matchedStudent.id && r.attendance_type === 'time_out'
+      ) || null;
+
+    // Fresh online check if online
+    if (isOnline) {
+      try {
+        const { data: currentRecords } = await getSupabaseClient()
+          .from('attendance')
+          .select('*')
+          .eq('student_id', matchedStudent.id)
+          .eq('attendance_date', attendanceDate);
+
+        if (currentRecords && Array.isArray(currentRecords)) {
+          const timeIn = currentRecords.find((r) => r.attendance_type === 'time_in');
+          const timeOut = currentRecords.find((r) => r.attendance_type === 'time_out');
+          if (timeIn) existingTimeIn = timeIn as unknown as AttendanceRecordWithStudent;
+          if (timeOut) existingTimeOut = timeOut as unknown as AttendanceRecordWithStudent;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    // Play tone
+    if (existingTimeIn && existingTimeOut) {
+      playScanTone('duplicate');
+    }
+
+    // Open prompt modal for the teacher to choose Time In or Time Out
+    setScanPrompt({
+      student: matchedStudent,
+      decodedPayload,
+      existingTimeIn,
+      existingTimeOut,
+    });
+  };
+
+  // Confirm Time In or Time Out action from prompt
+  const handleConfirmAction = async (action: 'time_in' | 'time_out') => {
+    if (!scanPrompt || isSubmittingAction) return;
+
+    // Prevent recording twice
+    if (action === 'time_in' && scanPrompt.existingTimeIn) {
+      playScanTone('duplicate');
+      setFeedback({
+        type: 'duplicate',
+        title: 'Already Timed In',
+        message: `${scanPrompt.student.first_name} ${scanPrompt.student.last_name} has already completed Time In today.`,
+        studentName: `${scanPrompt.student.first_name} ${scanPrompt.student.last_name}`,
+      });
+      return;
+    }
+
+    if (action === 'time_out' && scanPrompt.existingTimeOut) {
+      playScanTone('duplicate');
+      setFeedback({
+        type: 'duplicate',
+        title: 'Already Timed Out',
+        message: `${scanPrompt.student.first_name} ${scanPrompt.student.last_name} has already completed Time Out today.`,
+        studentName: `${scanPrompt.student.first_name} ${scanPrompt.student.last_name}`,
+      });
+      return;
+    }
+
+    setIsSubmittingAction(true);
+    try {
+      const studentFullName = `${scanPrompt.student.first_name} ${scanPrompt.student.last_name}`.trim();
+      const actionLabel = action === 'time_in' ? 'TIME IN' : 'TIME OUT';
+
+      const response = await submitAttendanceScan({
+        qr_payload: scanPrompt.decodedPayload,
+        class_id: selectedClassId,
+        attendance_date: attendanceDate,
+        attendance_type: action,
+        session_type: action,
+        recorded_by: user?.id,
       });
 
-      // Update counters and recent list accurately
-      setSummary((prev) => ({
-        ...prev,
-        present_count: recordedStatus === 'present' ? prev.present_count + 1 : prev.present_count,
-        late_count: recordedStatus === 'late' ? prev.late_count + 1 : prev.late_count,
-        unrecorded_count: Math.max(0, prev.unrecorded_count - 1),
-      }));
+      if (response.status === 'recorded' || response.status === 'queued_offline') {
+        const isOfflineQueued = response.status === 'queued_offline';
+        const recordedStatus = response.attendance?.status || 'present';
+        playScanTone('success');
+        setFeedback({
+          type: isOfflineQueued ? 'offline' : 'success',
+          title: isOfflineQueued
+            ? `✓ Saved Offline (${actionLabel})`
+            : action === 'time_in' && recordedStatus === 'late'
+              ? '✓ Marked Late (Time In)'
+              : `✓ Marked ${actionLabel}`,
+          message: response.message,
+          studentName: studentFullName,
+        });
 
-      if (response.student) {
+        // Update counters immediately
+        setSummary((prev) => {
+          if (action === 'time_in') {
+            return {
+              ...prev,
+              time_in_count: recordedStatus === 'late' ? prev.time_in_count : prev.time_in_count + 1,
+              late_count: recordedStatus === 'late' ? prev.late_count + 1 : prev.late_count,
+              unrecorded_count: Math.max(0, prev.unrecorded_count - 1),
+            };
+          } else {
+            return {
+              ...prev,
+              time_out_count: prev.time_out_count + 1,
+            };
+          }
+        });
+
+        // Update recent records
+        const studentInfo = response.student || scanPrompt.student;
         const newRecord: AttendanceRecordWithStudent = {
           id:
             response.attendance?.id ||
             (typeof crypto !== 'undefined' && crypto.randomUUID
               ? crypto.randomUUID()
               : `offline_${Date.now()}`),
-          student_id: response.student.id,
+          student_id: studentInfo.id,
           class_id: selectedClassId,
-          attendance_session_id: activeSession.id,
+          attendance_session_id: response.attendance?.attendance_session_id || '',
           attendance_date: attendanceDate,
-          attendance_type: sessionType,
+          attendance_type: action,
           status: recordedStatus,
           recorded_at: response.attendance?.recorded_at || new Date().toISOString(),
           recorded_by: user?.id || '',
@@ -416,31 +545,48 @@ export const AttendancePage: React.FC = () => {
           notes: isOfflineQueued ? 'Recorded offline (queued for sync)' : null,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-          student: response.student,
+          student: {
+            id: studentInfo.id,
+            lrn: studentInfo.lrn,
+            first_name: studentInfo.first_name,
+            last_name: studentInfo.last_name,
+            middle_name: studentInfo.middle_name || null,
+            suffix: studentInfo.suffix || null,
+          },
         };
+
         setRecentRecords((prev) => [
           newRecord,
-          ...prev.filter((r) => r.student_id !== response.student?.id).slice(0, 9),
+          ...prev.filter(
+            (r) => !(r.student_id === studentInfo.id && r.attendance_type === action)
+          ).slice(0, 9),
         ]);
+
+        setScanPrompt(null);
+      } else if (response.status === 'already_recorded') {
+        playScanTone('duplicate');
+        setFeedback({
+          type: 'duplicate',
+          title: 'Already Recorded',
+          message: response.message,
+          studentName: studentFullName,
+        });
+        setScanPrompt(null);
+      } else {
+        playScanTone('error');
+        setFeedback({
+          type: 'error',
+          title: 'Scan Error',
+          message: response.message,
+          studentName: studentFullName,
+        });
       }
-    } else if (response.status === 'already_recorded') {
-      playScanTone('duplicate');
-      setFeedback({
-        type: 'duplicate',
-        title: 'Already Recorded',
-        message: response.message,
-        studentName: studentFullName,
-      });
-    } else {
-      playScanTone('error');
-      setFeedback({
-        type: 'error',
-        title: 'Scan Error',
-        message: response.message,
-        studentName: studentFullName,
-      });
+    } finally {
+      setIsSubmittingAction(false);
     }
   };
+
+  const activeSection = sections.find((s) => s.id === selectedClassId);
 
   return (
     <div className="space-y-6">
@@ -464,7 +610,7 @@ export const AttendancePage: React.FC = () => {
             )}
           </div>
           <p className="text-sm text-slate-500">
-            Take classroom attendance by scanning student QR codes.
+            Take classroom attendance with student QR codes (Time In & Time Out).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -489,87 +635,30 @@ export const AttendancePage: React.FC = () => {
           >
             Manual Mark / Correction
           </Button>
-          <Badge variant={activeSession ? 'info' : 'outline'} size="md">
-            Session: {activeSession ? 'Active' : 'Initializing...'}
-          </Badge>
         </div>
       </div>
 
-      {/* Class & Session Controls Bar */}
+      {/* Class & Date Controls Bar */}
       <Card>
         <CardContent className="p-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <Select
-              label="Select Class / Section"
-              value={selectedClassId}
-              onChange={(e) => handleClassChange(e.target.value)}
-              options={
-                sections.length > 0
-                  ? sections.map((s) => ({
-                      value: s.id,
-                      label: `${formatGradeSection(s.grade_level, s.section_name)}${s.my_role === 'adviser' ? ' (Adviser)' : s.my_subject ? ` (${s.my_subject})` : ''}`,
-                    }))
-                  : [{ value: '', label: 'No sections registered yet' }]
-              }
-            />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <Select
+                label="Select Class / Section"
+                value={selectedClassId}
+                onChange={(e) => handleClassChange(e.target.value)}
+                options={
+                  sections.length > 0
+                    ? sections.map((s) => ({
+                        value: s.id,
+                        label: formatGradeSection(s.grade_level, s.section_name),
+                      }))
+                    : [{ value: '', label: 'No sections registered yet' }]
+                }
+              />
+            </div>
 
-            <Select
-              label="Subject / Attendance Mode"
-              value={selectedSubject}
-              onChange={(e) => handleSubjectChange(e.target.value)}
-              options={
-                selectedSubject &&
-                ![
-                  '',
-                  'Mathematics',
-                  'Science',
-                  'English',
-                  'Filipino',
-                  'Araling Panlipunan',
-                  'MAPEH',
-                  'TLE',
-                  'EsP',
-                  'Homeroom Guidance',
-                ].includes(selectedSubject)
-                  ? [
-                      { value: '', label: 'Daily Homeroom / General Attendance' },
-                      { value: 'Mathematics', label: 'Mathematics' },
-                      { value: 'Science', label: 'Science' },
-                      { value: 'English', label: 'English' },
-                      { value: 'Filipino', label: 'Filipino' },
-                      { value: 'Araling Panlipunan', label: 'Araling Panlipunan (AP)' },
-                      { value: 'MAPEH', label: 'MAPEH' },
-                      { value: 'TLE', label: 'TLE / TVL' },
-                      { value: 'EsP', label: 'Edukasyon sa Pagpapakatao (EsP)' },
-                      { value: 'Homeroom Guidance', label: 'Homeroom Guidance' },
-                      { value: selectedSubject, label: selectedSubject },
-                    ]
-                  : [
-                      { value: '', label: 'Daily Homeroom / General Attendance' },
-                      { value: 'Mathematics', label: 'Mathematics' },
-                      { value: 'Science', label: 'Science' },
-                      { value: 'English', label: 'English' },
-                      { value: 'Filipino', label: 'Filipino' },
-                      { value: 'Araling Panlipunan', label: 'Araling Panlipunan (AP)' },
-                      { value: 'MAPEH', label: 'MAPEH' },
-                      { value: 'TLE', label: 'TLE / TVL' },
-                      { value: 'EsP', label: 'Edukasyon sa Pagpapakatao (EsP)' },
-                      { value: 'Homeroom Guidance', label: 'Homeroom Guidance' },
-                    ]
-              }
-            />
-
-            <Select
-              label="Session Type"
-              value={sessionType}
-              onChange={(e) => handleSessionTypeChange(e.target.value as SessionType)}
-              options={[
-                { value: 'morning', label: 'Morning Session' },
-                { value: 'afternoon', label: 'Afternoon Session' },
-              ]}
-            />
-
-            <div>
+            <div className="lg:col-span-4">
               <label className="mb-1.5 block text-sm font-medium text-slate-700">
                 Attendance Date
               </label>
@@ -581,7 +670,7 @@ export const AttendancePage: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-end">
+            <div className="flex items-end lg:col-span-3">
               <Button
                 className="w-full"
                 size="md"
@@ -621,7 +710,7 @@ export const AttendancePage: React.FC = () => {
               ) : feedback.type === 'duplicate' ? (
                 <Clock className="h-7 w-7 text-white" />
               ) : (
-                <XCircle className="h-7 w-7 text-white" />
+                <AlertCircle className="h-7 w-7 text-white" />
               )}
             </div>
             <div>
@@ -649,11 +738,15 @@ export const AttendancePage: React.FC = () => {
                 Live Camera Scanner
               </CardTitle>
               <span className="text-xs font-normal text-slate-500">
-                Auto-resumes after each student
+                Prompts Time In / Out after each scan
               </span>
             </CardHeader>
             <CardContent className="flex flex-col items-center">
-              <QrScanner isActive={isScanning} onScan={handleScan} />
+              <QrScanner
+                isActive={isScanning}
+                onScan={handleScan}
+                disabled={Boolean(scanPrompt)}
+              />
             </CardContent>
           </Card>
         </div>
@@ -664,7 +757,7 @@ export const AttendancePage: React.FC = () => {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center justify-between text-base">
-                <span>Session Counters</span>
+                <span>Daily Attendance Counters</span>
                 <span className="text-xs font-normal text-slate-400">Live</span>
               </CardTitle>
             </CardHeader>
@@ -678,28 +771,28 @@ export const AttendancePage: React.FC = () => {
 
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <span className="flex items-center gap-2 text-sm font-medium text-emerald-600">
-                  <CheckCircle2 className="h-4 w-4" /> Present
+                  <LogIn className="h-4 w-4" /> Timed In (Present)
                 </span>
-                <span className="font-bold text-emerald-700">{summary.present_count}</span>
+                <span className="font-bold text-emerald-700">{summary.time_in_count}</span>
               </div>
 
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <span className="flex items-center gap-2 text-sm font-medium text-amber-600">
-                  <Clock className="h-4 w-4" /> Late
+                  <Clock className="h-4 w-4" /> Timed In (Late)
                 </span>
                 <span className="font-bold text-amber-700">{summary.late_count}</span>
               </div>
 
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <span className="flex items-center gap-2 text-sm font-medium text-rose-600">
-                  <XCircle className="h-4 w-4" /> Absent
+                <span className="flex items-center gap-2 text-sm font-medium text-blue-600">
+                  <LogOut className="h-4 w-4" /> Timed Out
                 </span>
-                <span className="font-bold text-rose-700">{summary.absent_count}</span>
+                <span className="font-bold text-blue-700">{summary.time_out_count}</span>
               </div>
 
               <div className="flex items-center justify-between pt-1">
                 <span className="flex items-center gap-2 text-sm text-slate-500">
-                  <HelpCircle className="h-4 w-4 text-slate-400" /> Unrecorded
+                  <HelpCircle className="h-4 w-4 text-slate-400" /> Pending Arrival
                 </span>
                 <span className="font-bold text-slate-600">{summary.unrecorded_count}</span>
               </div>
@@ -710,47 +803,78 @@ export const AttendancePage: React.FC = () => {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center justify-between text-base">
-                <span>Recent Scans</span>
+                <span>Recent Activity</span>
                 <Badge variant="outline" size="sm">
-                  {recentRecords.length} recorded
+                  {recentRecords.length} scans
                 </Badge>
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               {recentRecords.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400">
-                  No scans recorded yet in this session.
+                  No attendance recorded yet today.
                 </div>
               ) : (
                 <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
-                  {recentRecords.slice(0, 6).map((rec) => (
-                    <div key={rec.id} className="flex items-center justify-between p-3 text-xs">
-                      <div className="flex items-center gap-2">
-                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-[10px] font-bold text-emerald-800">
-                          <UserCheck className="h-3.5 w-3.5" />
+                  {recentRecords.slice(0, 6).map((rec) => {
+                    const isTimeOut = rec.attendance_type === 'time_out';
+
+                    return (
+                      <div key={rec.id} className="flex items-center justify-between p-3 text-xs">
+                        <div className="flex items-center gap-2">
+                          <div
+                            className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold ${
+                              isTimeOut
+                                ? 'bg-blue-100 text-blue-800'
+                                : rec.status === 'late'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {isTimeOut ? (
+                              <LogOut className="h-3.5 w-3.5" />
+                            ) : (
+                              <UserCheck className="h-3.5 w-3.5" />
+                            )}
+                          </div>
+                          <div>
+                            <p className="font-semibold text-slate-900">
+                              {rec.student
+                                ? `${rec.student.first_name} ${rec.student.last_name}`
+                                : 'Student'}
+                            </p>
+                            <p className="font-mono text-[10px] text-slate-400">
+                              {rec.student?.lrn}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-semibold text-slate-900">
-                            {rec.student
-                              ? `${rec.student.first_name} ${rec.student.last_name}`
-                              : 'Student'}
+                        <div className="text-right">
+                          <Badge
+                            variant={
+                              isTimeOut
+                                ? 'info'
+                                : rec.status === 'present'
+                                  ? 'success'
+                                  : 'warning'
+                            }
+                            size="sm"
+                          >
+                            {isTimeOut
+                              ? 'Time Out'
+                              : rec.status === 'late'
+                                ? 'Time In (Late)'
+                                : 'Time In'}
+                          </Badge>
+                          <p className="mt-0.5 text-[10px] text-slate-400">
+                            {new Date(rec.recorded_at).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
                           </p>
-                          <p className="font-mono text-[10px] text-slate-400">{rec.student?.lrn}</p>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <Badge variant={rec.status === 'present' ? 'success' : 'warning'} size="sm">
-                          {rec.status}
-                        </Badge>
-                        <p className="mt-0.5 text-[10px] text-slate-400">
-                          {new Date(rec.recorded_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>
@@ -758,19 +882,237 @@ export const AttendancePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Manual Attendance & Correction Modal */}
-      {activeSession && (
-        <ManualAttendanceModal
-          isOpen={isManualModalOpen}
-          onClose={() => setIsManualModalOpen(false)}
-          students={studentsInClass}
-          sessionId={activeSession.id}
-          classId={selectedClassId}
-          attendanceDate={attendanceDate}
-          sessionType={sessionType}
-          onRecordUpdated={initSession}
-        />
+      {/* Scan Action Prompt Modal (Time In / Time Out Selection & Duplicate Prevention) */}
+      {scanPrompt && (
+        <Modal
+          isOpen={Boolean(scanPrompt)}
+          onClose={() => !isSubmittingAction && setScanPrompt(null)}
+          title="Attendance Action"
+        >
+          <div className="space-y-4">
+            {/* Student Profile Overview */}
+            <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 font-bold text-white shadow-xs">
+                {scanPrompt.student.first_name[0]}
+                {scanPrompt.student.last_name[0]}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="truncate text-base font-bold text-slate-900">
+                  {scanPrompt.student.last_name}, {scanPrompt.student.first_name}{' '}
+                  {scanPrompt.student.middle_name || ''} {scanPrompt.student.suffix || ''}
+                </h4>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-slate-500">
+                  <span className="font-mono">LRN: {scanPrompt.student.lrn}</span>
+                  {activeSection && (
+                    <>
+                      <span>•</span>
+                      <span>
+                        {formatGradeSection(activeSection.grade_level, activeSection.section_name)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Check if Both Actions are Already Recorded */}
+            {scanPrompt.existingTimeIn && scanPrompt.existingTimeOut ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-amber-950">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                    <div className="space-y-1">
+                      <h5 className="font-bold text-sm text-amber-900">
+                        Attendance Already Completed Today
+                      </h5>
+                      <p className="text-xs text-amber-800 leading-relaxed">
+                        This learner has already completed both Time In and Time Out for today.
+                        Duplicate attendance cannot be recorded.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 divide-y divide-amber-200/60 rounded-lg bg-white/70 px-3 py-1 text-xs">
+                    <div className="flex items-center justify-between py-2">
+                      <span className="font-medium text-slate-600 flex items-center gap-1.5">
+                        <LogIn className="h-3.5 w-3.5 text-emerald-600" /> Time In (Arrival):
+                      </span>
+                      <Badge variant="success" size="sm">
+                        {new Date(scanPrompt.existingTimeIn.recorded_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}{' '}
+                        ({scanPrompt.existingTimeIn.status})
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between py-2">
+                      <span className="font-medium text-slate-600 flex items-center gap-1.5">
+                        <LogOut className="h-3.5 w-3.5 text-blue-600" /> Time Out (Departure):
+                      </span>
+                      <Badge variant="info" size="sm">
+                        {new Date(scanPrompt.existingTimeOut.recorded_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <Button
+                    variant="primary"
+                    className="w-full sm:w-auto"
+                    onClick={() => setScanPrompt(null)}
+                  >
+                    Done / Next Student
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              /* Prompt buttons for Time In and Time Out */
+              <div className="space-y-4">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  Select Attendance Action
+                </p>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {/* TIME IN BUTTON */}
+                  <button
+                    type="button"
+                    disabled={Boolean(scanPrompt.existingTimeIn) || isSubmittingAction}
+                    onClick={() => handleConfirmAction('time_in')}
+                    className={`group relative flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
+                      scanPrompt.existingTimeIn
+                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                        : 'cursor-pointer border-emerald-300 bg-emerald-50/50 hover:border-emerald-500 hover:bg-emerald-100/70 hover:shadow-md active:scale-[0.98]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide ${
+                          scanPrompt.existingTimeIn ? 'text-slate-500' : 'text-emerald-700'
+                        }`}
+                      >
+                        <LogIn
+                          className={`h-4 w-4 ${
+                            scanPrompt.existingTimeIn ? 'text-slate-400' : 'text-emerald-600'
+                          }`}
+                        />{' '}
+                        Time In
+                      </span>
+                      {scanPrompt.existingTimeIn ? (
+                        <Badge variant="outline" size="sm" className="bg-slate-100 text-slate-600">
+                          Already Done
+                        </Badge>
+                      ) : (
+                        <Badge variant="success" size="sm">
+                          Arrival
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="mt-3">
+                      {scanPrompt.existingTimeIn ? (
+                        <p className="text-xs text-slate-500">
+                          Timed in at{' '}
+                          <strong className="text-slate-700">
+                            {new Date(scanPrompt.existingTimeIn.recorded_at).toLocaleTimeString(
+                              [],
+                              { hour: '2-digit', minute: '2-digit' }
+                            )}
+                          </strong>{' '}
+                          ({scanPrompt.existingTimeIn.status})
+                        </p>
+                      ) : (
+                        <p className="text-xs font-medium text-emerald-900">
+                          Record student's arrival at school
+                        </p>
+                      )}
+                    </div>
+                  </button>
+
+                  {/* TIME OUT BUTTON */}
+                  <button
+                    type="button"
+                    disabled={Boolean(scanPrompt.existingTimeOut) || isSubmittingAction}
+                    onClick={() => handleConfirmAction('time_out')}
+                    className={`group relative flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
+                      scanPrompt.existingTimeOut
+                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                        : 'cursor-pointer border-blue-300 bg-blue-50/50 hover:border-blue-500 hover:bg-blue-100/70 hover:shadow-md active:scale-[0.98]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide ${
+                          scanPrompt.existingTimeOut ? 'text-slate-500' : 'text-blue-700'
+                        }`}
+                      >
+                        <LogOut
+                          className={`h-4 w-4 ${
+                            scanPrompt.existingTimeOut ? 'text-slate-400' : 'text-blue-600'
+                          }`}
+                        />{' '}
+                        Time Out
+                      </span>
+                      {scanPrompt.existingTimeOut ? (
+                        <Badge variant="outline" size="sm" className="bg-slate-100 text-slate-600">
+                          Already Done
+                        </Badge>
+                      ) : (
+                        <Badge variant="info" size="sm">
+                          Departure
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="mt-3">
+                      {scanPrompt.existingTimeOut ? (
+                        <p className="text-xs text-slate-500">
+                          Timed out at{' '}
+                          <strong className="text-slate-700">
+                            {new Date(scanPrompt.existingTimeOut.recorded_at).toLocaleTimeString(
+                              [],
+                              { hour: '2-digit', minute: '2-digit' }
+                            )}
+                          </strong>
+                        </p>
+                      ) : (
+                        <p className="text-xs font-medium text-blue-900">
+                          Record student's departure from school
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setScanPrompt(null)}
+                    disabled={isSubmittingAction}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
       )}
+
+      {/* Manual Attendance & Correction Modal */}
+      <ManualAttendanceModal
+        isOpen={isManualModalOpen}
+        onClose={() => setIsManualModalOpen(false)}
+        students={studentsInClass}
+        classId={selectedClassId}
+        attendanceDate={attendanceDate}
+        onRecordUpdated={initSession}
+      />
     </div>
   );
 };
