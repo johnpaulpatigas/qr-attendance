@@ -161,6 +161,7 @@ supabase migration apply 20261127000002_enforce_server_attendance_status.sql
 # Deploy Edge Functions (JWT verification stays enabled)
 supabase functions deploy record-attendance
 supabase functions deploy send-fcm-notification
+supabase functions deploy import-sf1
 supabase functions deploy health-check --no-verify-jwt
 
 # Set Edge Function secrets
@@ -177,6 +178,13 @@ skips records that already have a successful notification log entry, leaving
 failed deliveries eligible for retry. If
 `NOTIFICATION_INTERNAL_SECRET` is unset, `record-attendance` still persists
 attendance but skips the notification (never a rollback).
+
+`import-sf1` also uses the service role, but verifies the caller's JWT, requires
+a `teacher` or `admin` profile, and refuses to write into a section assigned to
+another teacher. The spreadsheet is still parsed in the browser for preview
+only; the Edge Function revalidates every row, detects duplicate LRNs, generates
+QR identifiers, and performs all student/section writes. A maximum of 1,000 rows
+per request is enforced server-side.
 
 ---
 
