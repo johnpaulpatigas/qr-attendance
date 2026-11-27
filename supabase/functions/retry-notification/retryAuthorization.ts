@@ -31,7 +31,7 @@ export function isRetryableNotification(
   profileId: string,
   studentId: string,
   failedAttemptCount = 1
-): boolean {
+): log is RetryableLogBinding {
   return Boolean(
     log &&
       log.status === 'failed' &&
