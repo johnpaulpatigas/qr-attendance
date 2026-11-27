@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, CheckCircle2, Clock, AlertTriangle, ShieldCheck, BellOff } from 'lucide-react';
+import {
+  Bell,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  ShieldCheck,
+  BellOff,
+  RefreshCw,
+} from 'lucide-react';
 import {
   Card,
   CardHeader,
@@ -16,6 +24,7 @@ import {
   getCachedNotificationsSync,
 } from '../features/attendance/parentAttendanceService';
 import { requestPushPermissionAndRegister } from '../features/notifications/fcmService';
+import { retryFailedNotification } from '../features/notifications/notificationRetryService';
 import { LinkStudentModal } from '../components/layout/LinkStudentModal';
 import type { NotificationLog } from '@qr-attendance/types';
 
@@ -27,9 +36,14 @@ export const NotificationsPage: React.FC = () => {
     Boolean(activeChild && (!cachedLogs || cachedLogs.length === 0))
   );
   const [pushStatusMessage, setPushStatusMessage] = useState<string | null>(null);
+  const [retryingLogId, setRetryingLogId] = useState<string | null>(null);
+  const [retryMessage, setRetryMessage] = useState<string | null>(null);
+  const [retryStatus, setRetryStatus] = useState<'success' | 'error' | null>(null);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
 
   useEffect(() => {
+    setRetryMessage(null);
+    setRetryStatus(null);
     if (!activeChild) {
       setLoading(false);
       return;
@@ -55,6 +69,22 @@ export const NotificationsPage: React.FC = () => {
       setPushStatusMessage('Push notifications are not supported or were denied.');
     }
   };
+
+  const handleRetry = async (logId: string) => {
+    setRetryingLogId(logId);
+    setRetryMessage(null);
+    setRetryStatus(null);
+    const result = await retryFailedNotification(logId);
+    setRetryingLogId(null);
+    setRetryMessage(result.message);
+    setRetryStatus(result.success ? 'success' : 'error');
+    if (result.success && activeChild) {
+      setLogs(await fetchStudentNotificationLogs(activeChild.student_id));
+    }
+  };
+
+  const deliveredCount = logs.filter((log) => log.status === 'sent').length;
+  const failedCount = logs.filter((log) => log.status === 'failed').length;
 
   if (!activeChild) {
     return (
@@ -123,12 +153,42 @@ export const NotificationsPage: React.FC = () => {
         </CardContent>
       </Card>
 
+      {failedCount > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardContent className="flex items-start gap-3 p-4">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <div>
+              <h4 className="text-sm font-bold text-amber-900">
+                {failedCount} alert{failedCount === 1 ? '' : 's'} not delivered
+              </h4>
+              <p className="text-xs text-amber-800">
+                Use Retry on the failed item below. Attendance records are never affected by a
+                delivery failure.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {retryMessage && (
+        <p
+          className={`rounded-lg border px-3 py-2 text-sm ${
+            retryStatus === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
+          }`}
+          role="status"
+        >
+          {retryMessage}
+        </p>
+      )}
+
       {/* Notification Logs List */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Push Alert History</CardTitle>
           <Badge variant="outline" size="sm">
-            {logs.length} Delivered
+            {deliveredCount} Delivered
           </Badge>
         </CardHeader>
         <CardContent className="p-0">
@@ -171,7 +231,9 @@ export const NotificationsPage: React.FC = () => {
                               : `${activeChild.first_name} attendance notice`}
                         </p>
                         <p className="text-xs text-slate-500">
-                          Delivered via Firebase Cloud Messaging push service
+                          {log.status === 'sent'
+                            ? 'Delivered via Firebase Cloud Messaging push service'
+                            : 'Firebase Cloud Messaging delivery did not complete'}
                         </p>
                         <p className="font-mono text-[11px] text-slate-400">
                           {new Date(log.created_at).toLocaleString([], {
@@ -179,9 +241,35 @@ export const NotificationsPage: React.FC = () => {
                             timeStyle: 'short',
                           })}
                         </p>
+                        {log.status === 'failed' && (
+                          <div className="pt-1">
+                            {log.error_message && (
+                              <p className="text-[11px] text-rose-700">{log.error_message}</p>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                              isLoading={retryingLogId === log.id}
+                              onClick={() => void handleRetry(log.id)}
+                              className="mt-1"
+                            >
+                              Retry delivery
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <Badge variant={log.status === 'sent' ? 'success' : 'warning'} size="sm">
+                    <Badge
+                      variant={
+                        log.status === 'sent'
+                          ? 'success'
+                          : log.status === 'failed'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                      size="sm"
+                    >
                       {log.status === 'sent' ? 'Delivered' : log.status}
                     </Badge>
                   </div>
