@@ -348,20 +348,25 @@ serve(async (req) => {
       },
     });
 
-    try {
-      supabase.functions
-        .invoke('send-fcm-notification', {
-          body: {
-            student_id: student.id,
-            attendance_id: attendanceRecord.id,
-            status: authoritativeStatus,
-            attendance_type: effectiveType,
-            recorded_at: attendanceRecord.recorded_at,
-          },
-        })
-        .catch((e: Error) => console.warn('Background FCM dispatch non-blocking error:', e));
-    } catch {
-      // Non-blocking notification dispatch
+    const notificationSecret = Deno.env.get('NOTIFICATION_INTERNAL_SECRET') || '';
+    if (!notificationSecret) {
+      console.warn(
+        'NOTIFICATION_INTERNAL_SECRET is not configured; attendance notification skipped'
+      );
+    } else {
+      try {
+        supabase.functions
+          .invoke('send-fcm-notification', {
+            headers: { 'x-internal-notification-token': notificationSecret },
+            body: {
+              student_id: student.id,
+              attendance_id: attendanceRecord.id,
+            },
+          })
+          .catch((e: Error) => console.warn('Background FCM dispatch non-blocking error:', e));
+      } catch {
+        // Non-blocking notification dispatch
+      }
     }
 
     const recordedTime = new Intl.DateTimeFormat('en-US', {

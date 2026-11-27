@@ -1,16 +1,16 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.4';
+import { INTERNAL_TOKEN_HEADER, isBoundAttendance, isInternalRequest } from './authorization.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-internal-notification-token',
 };
 
 interface SendFcmRequest {
   student_id: string;
   attendance_id: string;
-  status: 'present' | 'late' | 'absent' | 'excused';
-  recorded_at: string;
 }
 
 serve(async (req) => {
@@ -22,10 +22,28 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     const fcmServerKey = Deno.env.get('FCM_SERVER_KEY') || '';
+    const internalSecret = Deno.env.get('NOTIFICATION_INTERNAL_SECRET') || '';
+
+    if (!internalSecret) {
+      console.error(
+        'NOTIFICATION_INTERNAL_SECRET is not configured; refusing to send notifications'
+      );
+      return new Response(
+        JSON.stringify({ success: false, message: 'Notification service is not configured' }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!isInternalRequest(req.headers.get(INTERNAL_TOKEN_HEADER), internalSecret)) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Unauthorized notification request' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
     const body: SendFcmRequest = await req.json();
-    const { student_id, attendance_id, status, recorded_at } = body;
+    const { student_id, attendance_id } = body;
 
     if (!student_id || !attendance_id) {
       return new Response(
@@ -33,6 +51,39 @@ serve(async (req) => {
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+
+    // Notification content comes from the persisted record, not from the caller.
+    const { data: attendanceRecord } = await supabase
+      .from('attendance')
+      .select('id, student_id, status, recorded_at')
+      .eq('id', attendance_id)
+      .maybeSingle();
+
+    if (!isBoundAttendance(attendanceRecord, student_id)) {
+      return new Response(
+        JSON.stringify({ success: false, message: 'Attendance record does not match student' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Idempotency: never send twice successfully; failed deliveries stay retryable.
+    const { data: existingLog } = await supabase
+      .from('notification_logs')
+      .select('id')
+      .eq('attendance_id', attendance_id)
+      .eq('status', 'sent')
+      .limit(1)
+      .maybeSingle();
+
+    if (existingLog) {
+      return new Response(
+        JSON.stringify({ success: true, skipped: true, reason: 'already_notified' }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const status = attendanceRecord.status;
+    const recorded_at = attendanceRecord.recorded_at;
 
     const { data: student, error: studentError } = await supabase
       .from('students')
@@ -48,10 +99,11 @@ serve(async (req) => {
     }
 
     const studentFullName = `${student.first_name} ${student.last_name}`;
-    const timeFormatted = new Date(recorded_at || Date.now()).toLocaleTimeString([], {
+    const timeFormatted = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
       hour: '2-digit',
       minute: '2-digit',
-    });
+    }).format(new Date(recorded_at || Date.now()));
 
     let title = 'Attendance Update';
     let bodyText = `${studentFullName} was marked ${status.toUpperCase()} at ${timeFormatted}.`;
@@ -103,32 +155,34 @@ serve(async (req) => {
     if (tokens && tokens.length > 0) {
       for (const tokenItem of tokens) {
         try {
-          if (fcmServerKey) {
-            const fcmResponse = await fetch('https://fcm.googleapis.com/fcm/send', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `key=${fcmServerKey}`,
-              },
-              body: JSON.stringify({
-                to: tokenItem.fcm_token,
-                notification: {
-                  title,
-                  body: bodyText,
-                },
-                data: {
-                  student_id,
-                  attendance_id,
-                  status,
-                  type: notifType,
-                  timestamp: recorded_at,
-                },
-              }),
-            });
+          if (!fcmServerKey) {
+            throw new Error('FCM server key is not configured');
+          }
 
-            if (!fcmResponse.ok) {
-              throw new Error(`FCM HTTP ${fcmResponse.status}`);
-            }
+          const fcmResponse = await fetch('https://fcm.googleapis.com/fcm/send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `key=${fcmServerKey}`,
+            },
+            body: JSON.stringify({
+              to: tokenItem.fcm_token,
+              notification: {
+                title,
+                body: bodyText,
+              },
+              data: {
+                student_id,
+                attendance_id,
+                status,
+                type: notifType,
+                timestamp: recorded_at,
+              },
+            }),
+          });
+
+          if (!fcmResponse.ok) {
+            throw new Error(`FCM HTTP ${fcmResponse.status}`);
           }
 
           await supabase.from('notification_logs').insert({

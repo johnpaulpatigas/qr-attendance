@@ -110,6 +110,7 @@ Server-side Edge Function secrets (never exposed to clients):
 ```env
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 FCM_SERVER_KEY=your-firebase-server-key
+NOTIFICATION_INTERNAL_SECRET=your-long-random-shared-secret
 ```
 
 ---
@@ -157,19 +158,25 @@ supabase migration apply 20261127000002_enforce_server_attendance_status.sql
 ## Edge Functions Deployment
 
 ```bash
-# Deploy record-attendance Edge Function
-supabase functions deploy record-attendance --no-verify-jwt
-
-# Deploy send-fcm-notification Edge Function
-supabase functions deploy send-fcm-notification --no-verify-jwt
-
-# Deploy health-check Edge Function
+# Deploy Edge Functions (JWT verification stays enabled)
+supabase functions deploy record-attendance
+supabase functions deploy send-fcm-notification
 supabase functions deploy health-check --no-verify-jwt
 
 # Set Edge Function secrets
 supabase secrets set FCM_SERVER_KEY="your-fcm-server-key"
+supabase secrets set NOTIFICATION_INTERNAL_SECRET="$(openssl rand -hex 32)"
 supabase secrets set HEALTH_CHECK_SECRET="$(openssl rand -hex 32)"
 ```
+
+`send-fcm-notification` uses the service role, so it is gated in three ways:
+the Supabase gateway verifies the caller's JWT, the function requires the
+`x-internal-notification-token` header sent only by `record-attendance`, and it
+derives notification content from the persisted attendance record. It also
+skips records that already have a successful notification log entry, leaving
+failed deliveries eligible for retry. If
+`NOTIFICATION_INTERNAL_SECRET` is unset, `record-attendance` still persists
+attendance but skips the notification (never a rollback).
 
 ---
 
