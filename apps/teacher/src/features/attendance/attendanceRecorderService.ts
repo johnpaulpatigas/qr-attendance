@@ -55,12 +55,10 @@ function handleOfflineQueueing(
     ? `${cachedStudent.first_name} ${cachedStudent.last_name}`
     : 'Student';
   const scanTime = new Date();
-  const effectiveType: SessionType =
-    payload.attendance_type || payload.session_type || 'time_in';
+  const effectiveType: SessionType = payload.attendance_type || payload.session_type || 'time_in';
   const typeLabel = effectiveType === 'time_in' ? 'TIME IN' : 'TIME OUT';
   const finalStatus =
-    payload.status ||
-    calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
+    payload.status || calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
   const timeStr = scanTime.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
@@ -121,9 +119,10 @@ export async function submitAttendanceScan(
 ): Promise<RecordAttendanceResponse> {
   // Validate format before dispatching
   const parsedQr = parseQrPayload(payload.qr_payload);
-  const identifier = parsedQr.success && parsedQr.identifier
-    ? parsedQr.identifier
-    : payload.qr_payload.replace(/^ATTENDANCE:/i, '').trim();
+  const identifier =
+    parsedQr.success && parsedQr.identifier
+      ? parsedQr.identifier
+      : payload.qr_payload.replace(/^ATTENDANCE:/i, '').trim();
 
   if (!identifier) {
     return {
@@ -190,8 +189,7 @@ export async function submitAttendanceScan(
       };
     }
 
-    const effectiveType: SessionType =
-      payload.attendance_type || payload.session_type || 'time_in';
+    const effectiveType: SessionType = payload.attendance_type || payload.session_type || 'time_in';
     const typeLabel = effectiveType === 'time_in' ? 'TIME IN' : 'TIME OUT';
 
     const { data: existingAttendance } = await withNetworkTimeout(
@@ -271,8 +269,7 @@ export async function submitAttendanceScan(
 
     const scanTime = new Date();
     const finalStatus: AttendanceStatus =
-      payload.status ||
-      calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
+      payload.status || calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
 
     const { data: inserted, error: insertError } = await withNetworkTimeout(
       client

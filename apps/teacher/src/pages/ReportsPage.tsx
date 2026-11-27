@@ -67,9 +67,7 @@ export const ReportsPage: React.FC = () => {
     fetchClassSections().then((secs) => {
       setSections(secs);
       const querySection =
-        searchParams.get('section') ||
-        searchParams.get('class_id') ||
-        searchParams.get('classId');
+        searchParams.get('section') || searchParams.get('class_id') || searchParams.get('classId');
       if (secs.length > 0) {
         if (querySection && secs.some((s) => s.id === querySection)) {
           setSelectedClassId(querySection);

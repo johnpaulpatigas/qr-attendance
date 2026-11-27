@@ -252,7 +252,8 @@ export async function fetchStudents(filters?: StudentFilters): Promise<StudentWi
         });
       } else {
         const roster = getCachedClassRoster(sectionId);
-        const sectionName = mySections.find((sec) => sec.id === sectionId)?.section_name || 'Enrolled';
+        const sectionName =
+          mySections.find((sec) => sec.id === sectionId)?.section_name || 'Enrolled';
         roster.forEach((s) => {
           allStudentsMap.set(s.id, {
             ...s,
@@ -297,7 +298,11 @@ export async function fetchStudents(filters?: StudentFilters): Promise<StudentWi
 
 export async function createStudent(input: CreateStudentInput): Promise<StudentWithSection> {
   const client = getSupabaseClient();
-  const qrIdentifier = input.qr_identifier || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `std_${Date.now()}`);
+  const qrIdentifier =
+    input.qr_identifier ||
+    (typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `std_${Date.now()}`);
 
   const newRecord = {
     lrn: input.lrn,
@@ -378,7 +383,10 @@ export async function updateStudent(id: string, input: UpdateStudentInput): Prom
 
 export async function regenerateStudentQrIdentifier(id: string): Promise<string> {
   const client = getSupabaseClient();
-  const newQr = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `std_qr_${Date.now()}`;
+  const newQr =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `std_qr_${Date.now()}`;
   const { error } = await withNetworkTimeout(
     client
       .from('students')

@@ -87,8 +87,7 @@ serve(async (req) => {
       subject_name,
     } = body;
 
-    const effectiveType: 'time_in' | 'time_out' =
-      attendance_type || session_type || 'time_in';
+    const effectiveType: 'time_in' | 'time_out' = attendance_type || session_type || 'time_in';
 
     if (profile.role !== 'admin') {
       const { data: classSection, error: classError } = await supabase

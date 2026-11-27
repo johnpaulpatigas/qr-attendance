@@ -112,8 +112,7 @@ export const DashboardPage: React.FC = () => {
 
         if (mySectionIds.length > 0) {
           if (selectedClassId !== 'all') {
-            totalEnrolled =
-              mappedClasses.find((c) => c.id === selectedClassId)?.student_count || 0;
+            totalEnrolled = mappedClasses.find((c) => c.id === selectedClassId)?.student_count || 0;
           } else {
             totalEnrolled = mappedClasses.reduce((sum, c) => sum + c.student_count, 0);
           }

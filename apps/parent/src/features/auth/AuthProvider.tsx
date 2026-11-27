@@ -86,11 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           const { data: parentRecord } = await withNetworkTimeout(
-            client
-              .from('parents')
-              .select('id')
-              .eq('profile_id', userId)
-              .maybeSingle(),
+            client.from('parents').select('id').eq('profile_id', userId).maybeSingle(),
             3500
           );
 
@@ -163,7 +159,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               AppStorage.setJSON(PARENT_CHILDREN_KEY, children);
               if (children.length > 0) {
                 setActiveChildId((prev) =>
-                  prev && children.some((c) => c.student_id === prev) ? prev : children[0].student_id
+                  prev && children.some((c) => c.student_id === prev)
+                    ? prev
+                    : children[0].student_id
                 );
               } else {
                 setActiveChildId(null);
@@ -184,7 +182,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (cachedChildren.length > 0) {
         setLinkedChildren(cachedChildren);
         setActiveChildId((prev) =>
-          prev && cachedChildren.some((c) => c.student_id === prev) ? prev : cachedChildren[0].student_id
+          prev && cachedChildren.some((c) => c.student_id === prev)
+            ? prev
+            : cachedChildren[0].student_id
         );
       }
     },
@@ -267,10 +267,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [client, isOfflineAuth, loadProfileAndChildren]);
 
-  const signInWithEmail = async (
-    email: string,
-    pass: string
-  ): Promise<{ error: Error | null }> => {
+  const signInWithEmail = async (email: string, pass: string): Promise<{ error: Error | null }> => {
     // 1. Direct offline verification if network is disconnected
     if (!isNetworkOnline()) {
       const offlineRes = await verifyOfflineAuthCredentials(STORAGE_PREFIX, email, pass);
@@ -494,11 +491,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       let parentId: string;
       const { data: existingParent } = await withNetworkTimeout(
-        client
-          .from('parents')
-          .select('id')
-          .eq('profile_id', user.id)
-          .maybeSingle(),
+        client.from('parents').select('id').eq('profile_id', user.id).maybeSingle(),
         3500
       );
 
@@ -506,11 +499,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         parentId = existingParent.id;
       } else {
         const { data: newParent, error: parentErr } = await withNetworkTimeout(
-          client
-            .from('parents')
-            .insert({ profile_id: user.id })
-            .select('id')
-            .single(),
+          client.from('parents').insert({ profile_id: user.id }).select('id').single(),
           3500
         );
 

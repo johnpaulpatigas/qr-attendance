@@ -89,16 +89,19 @@ export const StudentsPage: React.FC = () => {
     }
   }, [sections, searchParams]);
 
-  const loadData = useCallback(async (showLoading = false) => {
-    if (showLoading) setLoading(true);
-    const data = await fetchStudents({
-      search,
-      gradeLevel: gradeFilter !== 'all' ? Number(gradeFilter) : undefined,
-      sectionId: sectionFilter !== 'all' ? sectionFilter : undefined,
-    });
-    setStudents(data);
-    setLoading(false);
-  }, [search, gradeFilter, sectionFilter]);
+  const loadData = useCallback(
+    async (showLoading = false) => {
+      if (showLoading) setLoading(true);
+      const data = await fetchStudents({
+        search,
+        gradeLevel: gradeFilter !== 'all' ? Number(gradeFilter) : undefined,
+        sectionId: sectionFilter !== 'all' ? sectionFilter : undefined,
+      });
+      setStudents(data);
+      setLoading(false);
+    },
+    [search, gradeFilter, sectionFilter]
+  );
 
   useEffect(() => {
     loadData();

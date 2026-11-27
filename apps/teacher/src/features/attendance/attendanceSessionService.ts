@@ -134,16 +134,18 @@ export async function fetchClassSections(): Promise<ClassSectionWithDetails[]> {
           created_at: string;
           updated_at: string;
           school_years?: { name: string } | null;
-          students?: {
-            id: string;
-            lrn?: string;
-            first_name?: string;
-            last_name?: string;
-            middle_name?: string | null;
-            suffix?: string | null;
-            qr_identifier?: string;
-            section_id?: string;
-          }[] | null;
+          students?:
+            | {
+                id: string;
+                lrn?: string;
+                first_name?: string;
+                last_name?: string;
+                middle_name?: string | null;
+                suffix?: string | null;
+                qr_identifier?: string;
+                section_id?: string;
+              }[]
+            | null;
           section_subject_teachers?:
             | {
                 id: string;
@@ -184,8 +186,7 @@ export async function fetchClassSections(): Promise<ClassSectionWithDetails[]> {
               student_count: Array.isArray(d.students) ? d.students.length : 0,
               subject_teachers: d.section_subject_teachers || [],
               my_role: myRole,
-              my_subject:
-                mySubjectAssignments.map((st) => st.subject_name).join(', ') || undefined,
+              my_subject: mySubjectAssignments.map((st) => st.subject_name).join(', ') || undefined,
             };
           })
           .filter((s) => {
@@ -439,7 +440,8 @@ export async function fetchSessionRecords(
   const client = getSupabaseClient();
   const cacheKey = `${RECORDS_CACHE_PREFIX}${sessionId}`;
 
-  const isSyntheticOffline = sessionId.startsWith('offline_sess_') || sessionId === '00000000-0000-0000-0000-000000000000';
+  const isSyntheticOffline =
+    sessionId.startsWith('offline_sess_') || sessionId === '00000000-0000-0000-0000-000000000000';
 
   if (isSyntheticOffline || !isNetworkOnline()) {
     const memRecords = AppStorage.getJSON<AttendanceRecordWithStudent[]>(cacheKey, []);

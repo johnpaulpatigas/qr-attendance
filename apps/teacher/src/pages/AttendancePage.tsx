@@ -177,9 +177,7 @@ export const AttendancePage: React.FC = () => {
     fetchClassSections().then((secs) => {
       setSections(secs);
       const querySection =
-        searchParams.get('section') ||
-        searchParams.get('class_id') ||
-        searchParams.get('classId');
+        searchParams.get('section') || searchParams.get('class_id') || searchParams.get('classId');
 
       if (secs.length > 0) {
         if (querySection && secs.some((s) => s.id === querySection)) {
@@ -196,9 +194,7 @@ export const AttendancePage: React.FC = () => {
   // Sync state when URL params change
   useEffect(() => {
     const querySection =
-      searchParams.get('section') ||
-      searchParams.get('class_id') ||
-      searchParams.get('classId');
+      searchParams.get('section') || searchParams.get('class_id') || searchParams.get('classId');
     const queryDate = searchParams.get('date');
 
     if (querySection && sections.some((s) => s.id === querySection)) {
@@ -352,10 +348,7 @@ export const AttendancePage: React.FC = () => {
       suffix?: string | null;
     } | null =
       studentsInClass.find(
-        (s) =>
-          s.qr_identifier === identifier ||
-          s.id === identifier ||
-          s.lrn === identifier
+        (s) => s.qr_identifier === identifier || s.id === identifier || s.lrn === identifier
       ) || null;
 
     if (!matchedStudent) {
@@ -481,7 +474,8 @@ export const AttendancePage: React.FC = () => {
 
     setIsSubmittingAction(true);
     try {
-      const studentFullName = `${scanPrompt.student.first_name} ${scanPrompt.student.last_name}`.trim();
+      const studentFullName =
+        `${scanPrompt.student.first_name} ${scanPrompt.student.last_name}`.trim();
       const actionLabel = action === 'time_in' ? 'TIME IN' : 'TIME OUT';
 
       const response = await submitAttendanceScan({
@@ -513,7 +507,8 @@ export const AttendancePage: React.FC = () => {
           if (action === 'time_in') {
             return {
               ...prev,
-              time_in_count: recordedStatus === 'late' ? prev.time_in_count : prev.time_in_count + 1,
+              time_in_count:
+                recordedStatus === 'late' ? prev.time_in_count : prev.time_in_count + 1,
               late_count: recordedStatus === 'late' ? prev.late_count + 1 : prev.late_count,
               unrecorded_count: Math.max(0, prev.unrecorded_count - 1),
             };
@@ -557,9 +552,9 @@ export const AttendancePage: React.FC = () => {
 
         setRecentRecords((prev) => [
           newRecord,
-          ...prev.filter(
-            (r) => !(r.student_id === studentInfo.id && r.attendance_type === action)
-          ).slice(0, 9),
+          ...prev
+            .filter((r) => !(r.student_id === studentInfo.id && r.attendance_type === action))
+            .slice(0, 9),
         ]);
 
         setScanPrompt(null);
@@ -742,11 +737,7 @@ export const AttendancePage: React.FC = () => {
               </span>
             </CardHeader>
             <CardContent className="flex flex-col items-center">
-              <QrScanner
-                isActive={isScanning}
-                onScan={handleScan}
-                disabled={Boolean(scanPrompt)}
-              />
+              <QrScanner isActive={isScanning} onScan={handleScan} disabled={Boolean(scanPrompt)} />
             </CardContent>
           </Card>
         </div>
@@ -851,11 +842,7 @@ export const AttendancePage: React.FC = () => {
                         <div className="text-right">
                           <Badge
                             variant={
-                              isTimeOut
-                                ? 'info'
-                                : rec.status === 'present'
-                                  ? 'success'
-                                  : 'warning'
+                              isTimeOut ? 'info' : rec.status === 'present' ? 'success' : 'warning'
                             }
                             size="sm"
                           >
@@ -922,10 +909,10 @@ export const AttendancePage: React.FC = () => {
                   <div className="flex items-start gap-3">
                     <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                     <div className="space-y-1">
-                      <h5 className="font-bold text-sm text-amber-900">
+                      <h5 className="text-sm font-bold text-amber-900">
                         Attendance Already Completed Today
                       </h5>
-                      <p className="text-xs text-amber-800 leading-relaxed">
+                      <p className="text-xs leading-relaxed text-amber-800">
                         This learner has already completed both Time In and Time Out for today.
                         Duplicate attendance cannot be recorded.
                       </p>
@@ -934,7 +921,7 @@ export const AttendancePage: React.FC = () => {
 
                   <div className="mt-3.5 divide-y divide-amber-200/60 rounded-lg bg-white/70 px-3 py-1 text-xs">
                     <div className="flex items-center justify-between py-2">
-                      <span className="font-medium text-slate-600 flex items-center gap-1.5">
+                      <span className="flex items-center gap-1.5 font-medium text-slate-600">
                         <LogIn className="h-3.5 w-3.5 text-emerald-600" /> Time In (Arrival):
                       </span>
                       <Badge variant="success" size="sm">
@@ -946,7 +933,7 @@ export const AttendancePage: React.FC = () => {
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between py-2">
-                      <span className="font-medium text-slate-600 flex items-center gap-1.5">
+                      <span className="flex items-center gap-1.5 font-medium text-slate-600">
                         <LogOut className="h-3.5 w-3.5 text-blue-600" /> Time Out (Departure):
                       </span>
                       <Badge variant="info" size="sm">
@@ -972,7 +959,7 @@ export const AttendancePage: React.FC = () => {
             ) : (
               /* Prompt buttons for Time In and Time Out */
               <div className="space-y-4">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
                   Select Attendance Action
                 </p>
 
@@ -984,13 +971,13 @@ export const AttendancePage: React.FC = () => {
                     onClick={() => handleConfirmAction('time_in')}
                     className={`group relative flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
                       scanPrompt.existingTimeIn
-                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
                         : 'cursor-pointer border-emerald-300 bg-emerald-50/50 hover:border-emerald-500 hover:bg-emerald-100/70 hover:shadow-md active:scale-[0.98]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span
-                        className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide ${
+                        className={`flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase ${
                           scanPrompt.existingTimeIn ? 'text-slate-500' : 'text-emerald-700'
                         }`}
                       >
@@ -1039,13 +1026,13 @@ export const AttendancePage: React.FC = () => {
                     onClick={() => handleConfirmAction('time_out')}
                     className={`group relative flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
                       scanPrompt.existingTimeOut
-                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                        ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
                         : 'cursor-pointer border-blue-300 bg-blue-50/50 hover:border-blue-500 hover:bg-blue-100/70 hover:shadow-md active:scale-[0.98]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span
-                        className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide ${
+                        className={`flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase ${
                           scanPrompt.existingTimeOut ? 'text-slate-500' : 'text-blue-700'
                         }`}
                       >

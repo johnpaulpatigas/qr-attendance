@@ -13,7 +13,11 @@ import {
   getCachedRecords,
 } from './offlineDb';
 import { AppStorage } from './storage';
-import type { QueuedAttendanceScan, ClassSectionWithDetails, AttendanceSession } from '@qr-attendance/types';
+import type {
+  QueuedAttendanceScan,
+  ClassSectionWithDetails,
+  AttendanceSession,
+} from '@qr-attendance/types';
 
 describe('Offline Database (SQLite & Multi-Tier Fallback)', () => {
   beforeEach(() => {

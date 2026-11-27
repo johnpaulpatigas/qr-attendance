@@ -124,7 +124,10 @@ export function getCachedClassRoster(classId: string): CachedStudent[] {
 
 export function findCachedStudent(classId: string, rawQrPayload: string): CachedStudent | null {
   const parsed = parseQrPayload(rawQrPayload);
-  const targetId = parsed.success && parsed.identifier ? parsed.identifier : rawQrPayload.replace(/^ATTENDANCE:/i, '').trim();
+  const targetId =
+    parsed.success && parsed.identifier
+      ? parsed.identifier
+      : rawQrPayload.replace(/^ATTENDANCE:/i, '').trim();
   if (!targetId) return null;
 
   // 1. Search specific class roster
@@ -171,7 +174,10 @@ export async function findCachedStudentAsync(
   if (syncResult) return syncResult;
 
   const parsed = parseQrPayload(rawQrPayload);
-  const targetId = parsed.success && parsed.identifier ? parsed.identifier : rawQrPayload.replace(/^ATTENDANCE:/i, '').trim();
+  const targetId =
+    parsed.success && parsed.identifier
+      ? parsed.identifier
+      : rawQrPayload.replace(/^ATTENDANCE:/i, '').trim();
   return findCachedStudentByQr(targetId, classId);
 }
 
@@ -325,7 +331,9 @@ export async function syncOfflineQueue(
               item.payload.session_id = serverSession.id;
             } else {
               const teacherId =
-                item.payload.recorded_by || currentAuthUserId || '00000000-0000-0000-0000-000000000000';
+                item.payload.recorded_by ||
+                currentAuthUserId ||
+                '00000000-0000-0000-0000-000000000000';
               const { data: newSess, error: sessErr } = await withNetworkTimeout(
                 client
                   .from('attendance_sessions')
@@ -392,8 +400,9 @@ export async function syncOfflineQueue(
               : item.payload.qr_payload.replace(/^ATTENDANCE:/i, '').trim();
 
           if (identifier) {
-            const isUuid =
-              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+              identifier
+            );
             let studentQuery = client
               .from('students')
               .select('id, section_id, lrn, first_name, last_name');
@@ -422,8 +431,7 @@ export async function syncOfflineQueue(
                 client.from('attendance').insert({
                   student_id: student.id,
                   class_id: item.payload.class_id || student.section_id,
-                  attendance_session_id:
-                    serverSessionId || '00000000-0000-0000-0000-000000000000',
+                  attendance_session_id: serverSessionId || '00000000-0000-0000-0000-000000000000',
                   attendance_date: item.payload.attendance_date,
                   attendance_type: effectiveType,
                   subject_name: item.payload.subject_name || null,
@@ -451,7 +459,9 @@ export async function syncOfflineQueue(
             } else {
               // Student not found
               summary.failed++;
-              summary.errors.push(`${item.student_name || 'Student'}: Student record not found on server.`);
+              summary.errors.push(
+                `${item.student_name || 'Student'}: Student record not found on server.`
+              );
               item.status = 'failed';
               item.last_error = 'Student record not found on server';
               remainingQueue.push(item);

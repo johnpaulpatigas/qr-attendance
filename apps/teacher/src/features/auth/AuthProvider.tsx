@@ -174,10 +174,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [client, isOfflineAuth, handleProfileResolution]);
 
-  const signInWithEmail = async (
-    email: string,
-    pass: string
-  ): Promise<{ error: Error | null }> => {
+  const signInWithEmail = async (email: string, pass: string): Promise<{ error: Error | null }> => {
     // 1. Direct offline verification if network is disconnected
     if (!isNetworkOnline()) {
       const offlineRes = await verifyOfflineAuthCredentials(STORAGE_PREFIX, email, pass);

@@ -1,9 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import {
-  CapacitorSQLite,
-  SQLiteConnection,
-  SQLiteDBConnection,
-} from '@capacitor-community/sqlite';
+import { CapacitorSQLite, SQLiteConnection, SQLiteDBConnection } from '@capacitor-community/sqlite';
 import type {
   QueuedAttendanceScan,
   ClassSectionWithDetails,
@@ -151,8 +147,8 @@ export async function initOfflineDatabase(): Promise<SQLiteDBConnection | null> 
           ['pending']
         );
         if (res.values && res.values.length > 0) {
-          const sqliteScans: QueuedAttendanceScan[] = res.values.map((v: { payload_json: string }) =>
-            JSON.parse(v.payload_json)
+          const sqliteScans: QueuedAttendanceScan[] = res.values.map(
+            (v: { payload_json: string }) => JSON.parse(v.payload_json)
           );
           const storageScans = AppStorage.getJSON<QueuedAttendanceScan[]>(
             'mnhs_qr_attendance_offline_queue',
@@ -227,7 +223,10 @@ export async function getQueuedOfflineScans(): Promise<QueuedAttendanceScan[]> {
   const db = await initOfflineDatabase();
   if (db && isNative) {
     try {
-      const res = await db.query('SELECT payload_json FROM local_offline_queue WHERE status = ? ORDER BY scanned_at ASC;', ['pending']);
+      const res = await db.query(
+        'SELECT payload_json FROM local_offline_queue WHERE status = ? ORDER BY scanned_at ASC;',
+        ['pending']
+      );
       if (res.values && res.values.length > 0) {
         return res.values.map((v: { payload_json: string }) => JSON.parse(v.payload_json));
       }
@@ -306,7 +305,10 @@ export async function saveCachedStudents(students: CachedStudent[]): Promise<voi
   }
 
   // Also sync with AppStorage for instant multi-layer access
-  const master = AppStorage.getJSON<Record<string, CachedStudent>>('mnhs_qr_master_students_index', {});
+  const master = AppStorage.getJSON<Record<string, CachedStudent>>(
+    'mnhs_qr_master_students_index',
+    {}
+  );
   students.forEach((s) => {
     if (s.qr_identifier) master[s.qr_identifier] = s;
     if (s.id) master[s.id] = s;
@@ -348,7 +350,10 @@ export async function findCachedStudentByQr(
   }
 
   // Storage fallback
-  const master = AppStorage.getJSON<Record<string, CachedStudent>>('mnhs_qr_master_students_index', {});
+  const master = AppStorage.getJSON<Record<string, CachedStudent>>(
+    'mnhs_qr_master_students_index',
+    {}
+  );
   if (master[cleanTarget]) return master[cleanTarget];
 
   return null;
@@ -400,7 +405,9 @@ export async function getCachedSections(): Promise<ClassSectionWithDetails[]> {
   const db = await initOfflineDatabase();
   if (db && isNative) {
     try {
-      const res = await db.query('SELECT details_json FROM local_cached_sections ORDER BY grade_level DESC, section_name ASC;');
+      const res = await db.query(
+        'SELECT details_json FROM local_cached_sections ORDER BY grade_level DESC, section_name ASC;'
+      );
       if (res.values && res.values.length > 0) {
         return res.values.map((v: { details_json: string }) => JSON.parse(v.details_json));
       }
@@ -501,5 +508,8 @@ export async function getCachedRecords(sessionId: string): Promise<AttendanceRec
     }
   }
 
-  return AppStorage.getJSON<AttendanceRecordWithStudent[]>(`teacher_cached_records_${sessionId}`, []);
+  return AppStorage.getJSON<AttendanceRecordWithStudent[]>(
+    `teacher_cached_records_${sessionId}`,
+    []
+  );
 }

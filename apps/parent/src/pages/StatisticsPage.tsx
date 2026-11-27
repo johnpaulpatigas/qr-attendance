@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardHeader, CardTitle, CardContent, LoadingState, Badge, EmptyState } from '@qr-attendance/ui';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  LoadingState,
+  Badge,
+  EmptyState,
+} from '@qr-attendance/ui';
 import { formatGradeSection } from '@qr-attendance/validation';
 import { useAuth } from '../features/auth';
 import {
