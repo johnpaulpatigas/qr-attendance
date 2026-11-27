@@ -8,7 +8,7 @@ export const createStudentSchema = z.object({
   middle_name: z.string().trim().max(100).nullable().optional(),
   suffix: z.string().trim().max(20).nullable().optional(),
   sex: z.enum(['MALE', 'FEMALE'], {
-    errorMap: () => ({ message: 'Sex must be either MALE or FEMALE' }),
+    error: () => 'Sex must be either MALE or FEMALE',
   }),
   birth_date: z
     .string()

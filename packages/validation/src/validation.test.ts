@@ -19,7 +19,7 @@ describe('LRN Schema Validation', () => {
     const result = lrnSchema.safeParse('12345');
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.errors[0].message).toContain('12 numeric digits');
+      expect(result.error.issues[0].message).toContain('12 numeric digits');
     }
   });
 
@@ -168,8 +168,8 @@ describe('Student Creation Schema', () => {
       sex: 'MALE',
       birth_date: '2008-05-14',
       grade_level: 12,
-      section_id: 'e0123456-789a-bcde-f012-3456789abc01',
-      school_year_id: 'e0123456-789a-bcde-f012-3456789abc02',
+      section_id: 'e0123456-789a-4bcd-8f12-3456789abc01',
+      school_year_id: 'e0123456-789a-4bcd-8f12-3456789abc02',
     });
     expect(valid.success).toBe(true);
   });
@@ -178,14 +178,14 @@ describe('Student Creation Schema', () => {
 describe('Attendance Correction Schema', () => {
   it('requires a reason of at least 3 characters for manual corrections', () => {
     const valid = manualAttendanceCorrectionSchema.safeParse({
-      attendance_id: 'e0123456-789a-bcde-f012-3456789abcde',
+      attendance_id: 'e0123456-789a-4bcd-8f12-3456789abcde',
       status: 'present',
       reason: 'Student arrived with valid excuse letter from parent',
     });
     expect(valid.success).toBe(true);
 
     const tooShort = manualAttendanceCorrectionSchema.safeParse({
-      attendance_id: 'e0123456-789a-bcde-f012-3456789abcde',
+      attendance_id: 'e0123456-789a-4bcd-8f12-3456789abcde',
       status: 'present',
       reason: 'ab',
     });

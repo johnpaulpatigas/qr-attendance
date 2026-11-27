@@ -58,7 +58,7 @@ export const LoginPage: React.FC = () => {
 
     const validation = loginSchema.safeParse({ email, password });
     if (!validation.success) {
-      setError(validation.error.errors[0].message);
+      setError(validation.error.issues[0].message);
       return;
     }
 
@@ -129,7 +129,7 @@ export const LoginPage: React.FC = () => {
 
     const validation = passwordResetSchema.safeParse({ email });
     if (!validation.success) {
-      setError(validation.error.errors[0].message);
+      setError(validation.error.issues[0].message);
       return;
     }
 

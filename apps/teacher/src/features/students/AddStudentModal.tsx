@@ -115,7 +115,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
 
     const validation = createStudentSchema.safeParse(inputData);
     if (!validation.success) {
-      setError(validation.error.errors[0].message);
+      setError(validation.error.issues[0].message);
       return;
     }
 

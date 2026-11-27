@@ -60,7 +60,7 @@ export function validateSf1Row(row: Record<string, unknown>): SF1ParsedStudent {
   const result = rawSf1RowSchema.safeParse(row);
 
   if (!result.success) {
-    const errorMessages = result.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`);
+    const errorMessages = result.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`);
     const rawSex = String(row.sex || '').toUpperCase();
     const isFemale = rawSex.startsWith('F') || rawSex.startsWith('B') || rawSex.includes('GIRL');
 
