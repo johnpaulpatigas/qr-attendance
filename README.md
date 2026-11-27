@@ -65,7 +65,7 @@ qr-attendance/
 
 ### Prerequisites
 
-- Node.js >= 18.0.0
+- Node.js `^22.13.0 || ^24.0.0 || >=26.0.0` (required by Vitest 5)
 - npm >= 9.0.0
 
 ### Installation
@@ -78,6 +78,12 @@ cd qr-attendance
 # Install all monorepo dependencies
 npm install
 ```
+
+> **Note:** The Teacher App uses SheetJS for SF1 import and SF2 export. The `xlsx`
+> package on the npm registry is unmaintained at 0.18.5 and has known high-severity
+> advisories, so it is installed from SheetJS's official CDN at
+> `https://cdn.sheetjs.com/xlsx-0.20.3/...` instead. Installs therefore require
+> network access to `cdn.sheetjs.com`. Do not replace it with the npm-registry version.
 
 ### Environment Configuration
 
