@@ -22,7 +22,8 @@ qr-attendance/
     ├── migrations/           # Modular PostgreSQL schema & RLS migrations
     └── functions/
         ├── record-attendance/     # Edge Function: server-side JWT auth, enrollment checks, duplicate prevention
-        └── send-fcm-notification/ # Edge Function: FCM push dispatch to linked parents & delivery audit logs
+        ├── send-fcm-notification/ # Edge Function: FCM push dispatch to linked parents & delivery audit logs
+        └── health-check/          # Edge Function: writes a database heartbeat to keep the project active
 ```
 
 ---
@@ -149,9 +150,50 @@ supabase functions deploy record-attendance --no-verify-jwt
 # Deploy send-fcm-notification Edge Function
 supabase functions deploy send-fcm-notification --no-verify-jwt
 
+# Deploy health-check Edge Function
+supabase functions deploy health-check --no-verify-jwt
+
 # Set Edge Function secrets
 supabase secrets set FCM_SERVER_KEY="your-fcm-server-key"
+supabase secrets set HEALTH_CHECK_SECRET="$(openssl rand -hex 32)"
 ```
+
+---
+
+## Health Check / Keep-Alive
+
+The `health-check` function calls the `public.record_health_check()` RPC using the
+service role, which updates one singleton row in `public.health_checks`. This
+database write registers project activity and helps prevent an inactive Supabase
+project from being paused. The endpoint is public unless `HEALTH_CHECK_SECRET`
+is set; when set, callers must send the shared secret in the
+`x-health-check-token` header.
+
+```bash
+curl -sS https://<project-ref>.supabase.co/functions/v1/health-check \
+  -H "x-health-check-token: $HEALTH_CHECK_SECRET"
+```
+
+Successful response:
+
+```json
+{
+  "status": "ok",
+  "message": "Database heartbeat recorded",
+  "last_check_at": "2026-11-27T00:00:00.000Z",
+  "check_count": 1,
+  "latency_ms": 42
+}
+```
+
+For automatic keep-alive, create a cron job with cron-job.org:
+
+- URL: `https://<project-ref>.supabase.co/functions/v1/health-check`
+- Method: `GET`
+- Schedule: `0 3 * * *` daily, or `0 3 */2 * * *` every two days
+- Custom header: `x-health-check-token: <HEALTH_CHECK_SECRET>`
+
+Keep the secret in the header only; do not put it in the URL or commit it.
 
 ---
 
