@@ -1,4 +1,4 @@
-import { getSupabaseClient } from '@qr-attendance/supabase';
+import { getSupabaseClient, hasSupabaseConfig } from '@qr-attendance/supabase';
 import type { StudentWithSection, AttendanceRecord } from '@qr-attendance/types';
 
 export interface SF2StudentRow {
@@ -113,7 +113,7 @@ export async function generateSF2Report(
   year: number,
   month: number // 1-12
 ): Promise<SF2ReportData> {
-  const client = getSupabaseClient();
+  const client = hasSupabaseConfig() ? getSupabaseClient() : null;
 
   const daysInMonth = new Date(year, month, 0).getDate();
   const schoolDays: number[] = [];
@@ -129,84 +129,88 @@ export async function generateSF2Report(
   let gradeLevel = 10;
   let schoolYearName = '2026-2027';
 
-  try {
-    const { data, error } = await client
-      .from('students')
-      .select(
+  if (client) {
+    try {
+      const { data, error } = await client
+        .from('students')
+        .select(
+          `
+          *,
+          class_sections (
+            section_name,
+            grade_level
+          ),
+          school_years (
+            name
+          )
         `
-        *,
-        class_sections (
-          section_name,
-          grade_level
-        ),
-        school_years (
-          name
         )
-      `
-      )
-      .eq('section_id', classId)
-      .order('last_name', { ascending: true });
+        .eq('section_id', classId)
+        .order('last_name', { ascending: true });
 
-    if (!error && data && data.length > 0) {
-      interface SF2StudentJoinRow {
-        id: string;
-        lrn: string;
-        first_name: string;
-        last_name: string;
-        middle_name: string | null;
-        suffix: string | null;
-        sex: 'MALE' | 'FEMALE';
-        birth_date: string;
-        grade_level: number;
-        section_id: string;
-        school_year_id: string;
-        qr_identifier: string;
-        created_at: string;
-        updated_at: string;
-        class_sections?: {
-          section_name?: string;
-          grade_level?: number;
-        } | null;
-        school_years?: {
-          name?: string;
-        } | null;
+      if (!error && data && data.length > 0) {
+        interface SF2StudentJoinRow {
+          id: string;
+          lrn: string;
+          first_name: string;
+          last_name: string;
+          middle_name: string | null;
+          suffix: string | null;
+          sex: 'MALE' | 'FEMALE';
+          birth_date: string;
+          grade_level: number;
+          section_id: string;
+          school_year_id: string;
+          qr_identifier: string;
+          created_at: string;
+          updated_at: string;
+          class_sections?: {
+            section_name?: string;
+            grade_level?: number;
+          } | null;
+          school_years?: {
+            name?: string;
+          } | null;
+        }
+
+        students = (data as unknown as SF2StudentJoinRow[]).map((d) => ({
+          ...d,
+          section_name: d.class_sections?.section_name || 'Section',
+          school_year_name: d.school_years?.name || '2026-2027',
+        }));
+        sectionName = students[0].section_name || sectionName;
+        gradeLevel = students[0].grade_level || gradeLevel;
+        schoolYearName = students[0].school_year_name || schoolYearName;
       }
-
-      students = (data as unknown as SF2StudentJoinRow[]).map((d) => ({
-        ...d,
-        section_name: d.class_sections?.section_name || 'Section',
-        school_year_name: d.school_years?.name || '2026-2027',
-      }));
-      sectionName = students[0].section_name || sectionName;
-      gradeLevel = students[0].grade_level || gradeLevel;
-      schoolYearName = students[0].school_year_name || schoolYearName;
+    } catch (err) {
+      console.warn('Could not fetch students for SF2:', err);
     }
-  } catch (err) {
-    console.warn('Could not fetch students for SF2:', err);
   }
 
   const startStr = `${year}-${String(month).padStart(2, '0')}-01`;
   const endStr = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
 
   const attKeyMap = new Map<string, 'present' | 'late' | 'absent'>();
-  try {
-    const { data: attData } = await client
-      .from('attendance')
-      .select('*')
-      .eq('class_id', classId)
-      .gte('attendance_date', startStr)
-      .lte('attendance_date', endStr);
+  if (client) {
+    try {
+      const { data: attData } = await client
+        .from('attendance')
+        .select('*')
+        .eq('class_id', classId)
+        .gte('attendance_date', startStr)
+        .lte('attendance_date', endStr);
 
-    if (attData && Array.isArray(attData)) {
-      attData.forEach((a) => {
-        const day = Number(a.attendance_date.split('-')[2]);
-        if (a.status === 'present' || a.status === 'late' || a.status === 'absent') {
-          attKeyMap.set(`${a.student_id}_${day}`, a.status);
-        }
-      });
+      if (attData && Array.isArray(attData)) {
+        attData.forEach((a) => {
+          const day = Number(a.attendance_date.split('-')[2]);
+          if (a.status === 'present' || a.status === 'late' || a.status === 'absent') {
+            attKeyMap.set(`${a.student_id}_${day}`, a.status);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('Could not fetch monthly attendance:', err);
     }
-  } catch (err) {
-    console.warn('Could not fetch monthly attendance:', err);
   }
 
   const buildStudentRows = (list: StudentWithSection[]): SF2StudentRow[] => {

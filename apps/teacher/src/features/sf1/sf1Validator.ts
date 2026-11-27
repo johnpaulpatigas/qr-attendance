@@ -1,7 +1,7 @@
 import { validateSf1Row } from '@qr-attendance/validation';
 import type { SF1ParsedStudent } from '@qr-attendance/types';
 import type { RawSF1Record } from './sf1Parser';
-import { getSupabaseClient } from '@qr-attendance/supabase';
+import { getSupabaseClient, hasSupabaseConfig } from '@qr-attendance/supabase';
 
 export interface SF1ValidatedRecord {
   rowIndex: number;
@@ -32,7 +32,7 @@ export async function validateSF1Records(
 
   // Check existing database records
   const existingDbLrns = new Set<string>();
-  if (lrnList.length > 0) {
+  if (lrnList.length > 0 && hasSupabaseConfig()) {
     try {
       const client = getSupabaseClient();
       let query = client.from('students').select('lrn');
