@@ -7,6 +7,8 @@ import {
   createStudentSchema,
   manualAttendanceCorrectionSchema,
   loginSchema,
+  profileUpdateSchema,
+  passwordChangeSchema,
 } from './index';
 
 describe('LRN Schema Validation', () => {
@@ -212,5 +214,48 @@ describe('Authentication Schema', () => {
       password: '123',
     });
     expect(shortPassword.success).toBe(false);
+  });
+});
+
+describe('Profile Update Schema', () => {
+  it('trims and accepts a reasonable display name', () => {
+    const result = profileUpdateSchema.safeParse({ full_name: '  Juan Dela Cruz  ' });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.full_name).toBe('Juan Dela Cruz');
+  });
+
+  it('rejects empty and excessively long display names', () => {
+    expect(profileUpdateSchema.safeParse({ full_name: '   ' }).success).toBe(false);
+    expect(profileUpdateSchema.safeParse({ full_name: 'x'.repeat(101) }).success).toBe(false);
+  });
+});
+
+describe('Password Change Schema', () => {
+  const base = {
+    currentPassword: 'CurrentPass123',
+    newPassword: 'NewStrongPass456',
+    confirmPassword: 'NewStrongPass456',
+  };
+
+  it('accepts matching, sufficiently long new passwords', () => {
+    expect(passwordChangeSchema.safeParse(base).success).toBe(true);
+  });
+
+  it('rejects mismatched confirmation', () => {
+    const result = passwordChangeSchema.safeParse({ ...base, confirmPassword: 'DifferentPass456' });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].path).toContain('confirmPassword');
+    }
+  });
+
+  it('rejects short and reused passwords', () => {
+    expect(passwordChangeSchema.safeParse({ ...base, newPassword: 'short' }).success).toBe(false);
+    const reused = passwordChangeSchema.safeParse({
+      ...base,
+      newPassword: 'CurrentPass123',
+      confirmPassword: 'CurrentPass123',
+    });
+    expect(reused.success).toBe(false);
   });
 });
