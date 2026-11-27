@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   TrendingUp,
+  FileText,
 } from 'lucide-react';
 import {
   Card,
@@ -38,6 +39,14 @@ import {
   type DailyReportRow,
 } from '../features/reports/reportService';
 import { exportSF2ToExcel, printSF2Document } from '../features/reports/sf2Exporter';
+import {
+  exportDailyToCsv,
+  exportDailyToExcel,
+  exportWeeklyToCsv,
+  exportWeeklyToExcel,
+} from '../features/reports/reportExporter';
+import { fetchWeeklyReport } from '../features/reports/weeklyReportService';
+import type { WeeklyReportData } from '../features/reports/weeklyReport';
 import type { ClassSectionWithDetails } from '@qr-attendance/types';
 import { getUtc8DateString } from '@qr-attendance/validation';
 
@@ -50,7 +59,7 @@ export const ReportsPage: React.FC = () => {
     '';
 
   const initialSections = getCachedSectionsSync();
-  const [activeTab, setActiveTab] = useState<'sf2' | 'daily'>('sf2');
+  const [activeTab, setActiveTab] = useState<'sf2' | 'daily' | 'weekly'>('sf2');
   const [sections, setSections] = useState<ClassSectionWithDetails[]>(initialSections);
   const [selectedClassId, setSelectedClassId] = useState(
     urlSection || (initialSections.length > 0 ? initialSections[0].id : '')
@@ -61,6 +70,7 @@ export const ReportsPage: React.FC = () => {
 
   const [sf2Data, setSf2Data] = useState<SF2ReportData | null>(null);
   const [dailyData, setDailyData] = useState<DailyReportRow[]>([]);
+  const [weeklyData, setWeeklyData] = useState<WeeklyReportData | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -89,6 +99,9 @@ export const ReportsPage: React.FC = () => {
         Number(selectedMonth)
       );
       setSf2Data(sf2);
+    } else if (activeTab === 'weekly') {
+      const weekly = await fetchWeeklyReport(selectedClassId, selectedDate);
+      setWeeklyData(weekly);
     } else {
       const daily = await fetchDailyReport(selectedClassId, selectedDate);
       setDailyData(daily);
@@ -110,6 +123,17 @@ export const ReportsPage: React.FC = () => {
     printSF2Document(sf2Data);
   };
 
+  const handleExportDaily = (format: 'csv' | 'xlsx') => {
+    if (format === 'csv') exportDailyToCsv(dailyData, selectedDate);
+    else void exportDailyToExcel(dailyData, selectedDate);
+  };
+
+  const handleExportWeekly = (format: 'csv' | 'xlsx') => {
+    if (!weeklyData) return;
+    if (format === 'csv') exportWeeklyToCsv(weeklyData);
+    else void exportWeeklyToExcel(weeklyData);
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -119,7 +143,7 @@ export const ReportsPage: React.FC = () => {
             Attendance Reports & Monthly Register
           </h2>
           <p className="text-sm text-slate-500">
-            Generate monthly attendance registers and daily classroom attendance summaries.
+            Generate monthly registers, weekly summaries, and daily classroom attendance logs.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -138,6 +162,46 @@ export const ReportsPage: React.FC = () => {
                 size="sm"
                 leftIcon={<Download className="h-4 w-4" />}
                 onClick={handleExportExcel}
+              >
+                Export Excel (.xlsx)
+              </Button>
+            </>
+          )}
+          {activeTab === 'daily' && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => handleExportDaily('csv')}
+              >
+                Export CSV
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => handleExportDaily('xlsx')}
+              >
+                Export Excel (.xlsx)
+              </Button>
+            </>
+          )}
+          {activeTab === 'weekly' && weeklyData && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => handleExportWeekly('csv')}
+              >
+                Export CSV
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => handleExportWeekly('xlsx')}
               >
                 Export Excel (.xlsx)
               </Button>
@@ -169,6 +233,17 @@ export const ReportsPage: React.FC = () => {
         >
           <Calendar className="h-4 w-4" />
           Daily Attendance Log
+        </button>
+        <button
+          onClick={() => setActiveTab('weekly')}
+          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-all ${
+            activeTab === 'weekly'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <FileText className="h-4 w-4" />
+          Weekly Summary
         </button>
       </div>
 
@@ -223,7 +298,7 @@ export const ReportsPage: React.FC = () => {
             ) : (
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Report Date
+                  {activeTab === 'weekly' ? 'Any Date In The Week' : 'Report Date'}
                 </label>
                 <input
                   type="date"
@@ -422,6 +497,99 @@ export const ReportsPage: React.FC = () => {
                       </TableRow>
                     );
                   })}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Tab 3: Weekly Attendance Summary */}
+      {!loading && activeTab === 'weekly' && weeklyData && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+            {(
+              [
+                ['Present', weeklyData.totals.present, 'text-emerald-700'],
+                ['Late', weeklyData.totals.late, 'text-amber-700'],
+                ['Absent', weeklyData.totals.absent, 'text-rose-700'],
+                ['Excused', weeklyData.totals.excused, 'text-blue-700'],
+                ['Unrecorded', weeklyData.totals.unrecorded, 'text-slate-700'],
+              ] as const
+            ).map(([label, value, color]) => (
+              <Card key={label}>
+                <CardContent className="p-4">
+                  <span className="text-xs font-semibold text-slate-500 uppercase">{label}</span>
+                  <div className={`mt-1 text-2xl font-bold ${color}`}>{value}</div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-3">
+              <div>
+                <CardTitle className="text-base">
+                  Weekly Summary —{' '}
+                  {formatGradeSection(weeklyData.gradeLevel, weeklyData.sectionName)}
+                </CardTitle>
+                <p className="text-xs text-slate-400">
+                  {weeklyData.schoolDays.length} school days &bull; {weeklyData.weekStart} to{' '}
+                  {weeklyData.weekEnd}
+                </p>
+              </div>
+              <Badge variant="outline" size="sm">
+                {weeklyData.enrollment} Students
+              </Badge>
+            </CardHeader>
+            <CardContent className="overflow-x-auto p-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10">#</TableHead>
+                    <TableHead className="w-28">LRN</TableHead>
+                    <TableHead className="min-w-[180px]">Learner&apos;s Name</TableHead>
+                    <TableHead className="w-16">Sex</TableHead>
+                    <TableHead className="w-16 text-center">Present</TableHead>
+                    <TableHead className="w-16 text-center">Late</TableHead>
+                    <TableHead className="w-16 text-center">Absent</TableHead>
+                    <TableHead className="w-16 text-center">Excused</TableHead>
+                    <TableHead className="w-20 text-center">Unrecorded</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {weeklyData.students.map((row, index) => (
+                    <TableRow key={row.studentId}>
+                      <TableCell className="text-xs text-slate-400">{index + 1}</TableCell>
+                      <TableCell className="font-mono text-xs">{row.lrn}</TableCell>
+                      <TableCell className="text-xs font-medium text-slate-900">
+                        {row.studentName}
+                      </TableCell>
+                      <TableCell className="text-xs uppercase">{row.sex}</TableCell>
+                      <TableCell className="text-center text-xs text-emerald-700">
+                        {row.counts.present}
+                      </TableCell>
+                      <TableCell className="text-center text-xs text-amber-700">
+                        {row.counts.late}
+                      </TableCell>
+                      <TableCell className="text-center text-xs text-rose-700">
+                        {row.counts.absent}
+                      </TableCell>
+                      <TableCell className="text-center text-xs text-blue-700">
+                        {row.counts.excused}
+                      </TableCell>
+                      <TableCell className="text-center text-xs text-slate-500">
+                        {row.counts.unrecorded}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {weeklyData.students.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={9} className="py-8 text-center text-sm text-slate-500">
+                        No students enrolled in this section.
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </CardContent>
