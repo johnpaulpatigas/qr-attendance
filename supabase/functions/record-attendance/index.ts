@@ -98,9 +98,9 @@ serve(async (req) => {
 
       const isAdviser = Boolean(
         classSection &&
-        (classSection.teacher_id === user.id ||
-          classSection.adviser_id === user.id ||
-          (!classSection.teacher_id && !classSection.adviser_id))
+          (classSection.teacher_id === user.id ||
+            classSection.adviser_id === user.id ||
+            (!classSection.teacher_id && !classSection.adviser_id))
       );
 
       let isSubjectTeacher = false;

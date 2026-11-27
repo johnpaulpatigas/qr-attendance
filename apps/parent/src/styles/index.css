@@ -1,6 +1,6 @@
-@import 'tailwindcss';
-@source '../../../../packages/ui';
-@source '../**';
+@import "tailwindcss";
+@source "../../../../packages/ui";
+@source "../**";
 
 /* ------------------------------------------------------------------------- */
 /* Disable WebView / Browser Scrollbars & Overscroll Bounce                  */

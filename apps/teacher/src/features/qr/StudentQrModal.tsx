@@ -70,7 +70,6 @@ export const StudentQrModal: React.FC<StudentQrModalProps> = ({
       title="Student QR Attendance Card"
       description="Official student QR identifier for classroom attendance."
       size="md"
-
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <Button

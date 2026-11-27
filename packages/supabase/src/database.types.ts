@@ -412,7 +412,10 @@ export type Database = {
           student_id: string;
           attendance_id: string | null;
           notification_type:
-            'attendance_present' | 'attendance_late' | 'attendance_absent' | 'general';
+            | 'attendance_present'
+            | 'attendance_late'
+            | 'attendance_absent'
+            | 'general';
           status: 'pending' | 'sent' | 'failed';
           fcm_token: string | null;
           error_message: string | null;
@@ -425,7 +428,10 @@ export type Database = {
           student_id: string;
           attendance_id?: string | null;
           notification_type:
-            'attendance_present' | 'attendance_late' | 'attendance_absent' | 'general';
+            | 'attendance_present'
+            | 'attendance_late'
+            | 'attendance_absent'
+            | 'general';
           status?: 'pending' | 'sent' | 'failed';
           fcm_token?: string | null;
           error_message?: string | null;
@@ -438,7 +444,10 @@ export type Database = {
           student_id?: string;
           attendance_id?: string | null;
           notification_type?:
-            'attendance_present' | 'attendance_late' | 'attendance_absent' | 'general';
+            | 'attendance_present'
+            | 'attendance_late'
+            | 'attendance_absent'
+            | 'general';
           status?: 'pending' | 'sent' | 'failed';
           fcm_token?: string | null;
           error_message?: string | null;
