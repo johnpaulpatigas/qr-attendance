@@ -5,15 +5,16 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc --noEmit"
   },
   "dependencies": {
-    "@capacitor/core": "^8.5.0",
-    "@capacitor-community/sqlite": "^8.0.0",
+    "@capacitor-community/sqlite": "^8.1.1",
+    "@capacitor/core": "^8.6.3",
     "@qr-attendance/types": "*",
-    "@supabase/supabase-js": "^2.47.10"
+    "@supabase/supabase-js": "^2.119.2"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@types/node": "^26.6.11",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   }
 }

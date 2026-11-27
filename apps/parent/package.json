@@ -5,39 +5,39 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 3001",
-    "build": "tsc --noEmit && vite build",
+    "build": "node ../../node_modules/typescript7/bin/tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc --noEmit",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android"
   },
   "dependencies": {
-    "@capacitor/android": "^8.5.0",
-    "@capacitor/app": "^8.1.1",
-    "@capacitor/core": "^8.5.0",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
     "@capacitor/network": "^8.0.1",
     "@capacitor/toast": "^8.0.1",
-    "@capacitor-community/sqlite": "^8.0.0",
+    "@capacitor-community/sqlite": "^8.1.1",
     "@qr-attendance/supabase": "*",
     "@qr-attendance/types": "*",
     "@qr-attendance/ui": "*",
     "@qr-attendance/validation": "*",
     "clsx": "^2.1.1",
-    "jeep-sqlite": "^2.7.3",
-    "lucide-react": "^0.468.0",
+    "jeep-sqlite": "^2.8.0",
+    "lucide-react": "^1.82.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.2",
-    "tailwind-merge": "^2.6.0"
+    "react-router-dom": "^7.18.7",
+    "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.5.0",
-    "@tailwindcss/vite": "^4.3.3",
+    "@capacitor/cli": "^8.6.3",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "tailwindcss": "^4.3.3",
-    "typescript": "^5.7.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.0"
   }
 }
