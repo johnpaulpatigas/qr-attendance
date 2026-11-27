@@ -233,6 +233,27 @@ All 17 tests validate:
 - Minimum reason length (3 chars) for manual attendance corrections.
 - Authentication schemas.
 
+### RLS authorization tests
+
+Database-level authorization tests are opt-in because they require a disposable
+PostgreSQL database with the schema applied. They create fixtures inside a
+transaction that is always rolled back.
+
+```bash
+# Bootstrap Supabase-compatible roles/auth on a fresh disposable database
+psql "$RLS_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+
+# Apply migrations in order, then run the tests
+for f in supabase/migrations/[0-9]*.sql; do
+  psql "$RLS_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+done
+
+npm run test:rls
+```
+
+Never set `RLS_TEST_DATABASE_URL` to a production database. When the variable
+is unset, these tests are skipped by `npm test`.
+
 ---
 
 ## DepEd Form Compliance

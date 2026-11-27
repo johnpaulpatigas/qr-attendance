@@ -14,6 +14,7 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
+    "test:rls": "vitest run supabase/tests/authorization.test.ts",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "oxlint",
