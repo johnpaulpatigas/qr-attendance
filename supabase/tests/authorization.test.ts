@@ -182,14 +182,24 @@ async function asUser(client: Client, userId: string): Promise<void> {
 async function expectDenied(client: Client, sql: string, params: unknown[] = []): Promise<void> {
   await client.query('SAVEPOINT rls_denied');
   let error: { code?: string } | undefined;
+  let rowCount = 0;
   try {
-    await client.query(sql, params);
+    const result = await client.query(sql, params);
+    rowCount = result.rowCount ?? 0;
   } catch (err) {
     error = err as { code?: string };
   }
   await client.query('ROLLBACK TO SAVEPOINT rls_denied');
   await client.query('RELEASE SAVEPOINT rls_denied');
-  expect(error?.code).toBe('42501');
+
+  // PostgreSQL reports an RLS violation as 42501 for writes that are rejected
+  // by WITH CHECK, but silently filters rows out of UPDATE/DELETE when the
+  // USING clause denies access. Both outcomes mean the write was denied.
+  if (error) {
+    expect(error.code).toBe('42501');
+  } else {
+    expect(rowCount).toBe(0);
+  }
 }
 
 async function withFixtures(fn: (client: Client, fixtures: Fixtures) => Promise<void>) {
@@ -272,10 +282,20 @@ describeRls('row level security authorization', () => {
       );
       expect(foreignToken.rowCount).toBe(0);
 
+      const statusBefore = await client.query<{ status: string }>(
+        'SELECT status FROM attendance WHERE id = $1',
+        [f.attendanceA]
+      );
       await expectDenied(client, 'UPDATE attendance SET status = $1 WHERE id = $2', [
-        'present',
+        'excused',
         f.attendanceA,
       ]);
+      const statusAfter = await client.query<{ status: string }>(
+        'SELECT status FROM attendance WHERE id = $1',
+        [f.attendanceA]
+      );
+      expect(statusAfter.rows).toEqual(statusBefore.rows);
+
       await expectDenied(
         client,
         `INSERT INTO attendance
@@ -301,10 +321,19 @@ describeRls('row level security authorization', () => {
       ]);
       expect(foreignStudent.rowCount).toBe(0);
 
+      const statusBefore = await client.query<{ status: string }>(
+        'SELECT status FROM attendance WHERE id = $1',
+        [f.attendanceA]
+      );
       await expectDenied(client, 'UPDATE attendance SET status = $1 WHERE id = $2', [
-        'present',
+        'excused',
         f.attendanceA,
       ]);
+      const statusAfter = await client.query<{ status: string }>(
+        'SELECT status FROM attendance WHERE id = $1',
+        [f.attendanceA]
+      );
+      expect(statusAfter.rows).toEqual(statusBefore.rows);
     });
   });
 });
