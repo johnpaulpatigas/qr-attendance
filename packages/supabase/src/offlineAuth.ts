@@ -68,6 +68,15 @@ export async function saveOfflineAuthCredentials(
   }
 }
 
+/** Updates the cached profile without requiring the password to be supplied again. */
+export function updateOfflineAuthProfile(storagePrefix: string, profile: UserProfile): void {
+  const key = `${storagePrefix}_offline_auth_record`;
+  const record = AppStorage.getJSON<OfflineAuthRecord | null>(key, null);
+  if (!record) return;
+
+  AppStorage.setJSON(key, { ...record, profile, lastSavedAt: new Date().toISOString() });
+}
+
 export async function verifyOfflineAuthCredentials(
   storagePrefix: string,
   email: string,

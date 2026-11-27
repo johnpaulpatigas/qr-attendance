@@ -9,6 +9,7 @@ import {
   LogOut,
   Wifi,
   WifiOff,
+  Settings,
 } from 'lucide-react';
 import { Button, Badge } from '@qr-attendance/ui';
 import { useAuth } from '../../features/auth';
@@ -27,7 +28,11 @@ export const TeacherLayout: React.FC = () => {
     { name: 'Students', href: '/students', icon: Users },
     { name: 'Classes', href: '/classes', icon: BookOpen },
     { name: 'Reports', href: '/reports', icon: BarChart3 },
+    { name: 'Settings', href: '/settings', icon: Settings },
   ];
+
+  // Keep the primary scan workflow reachable in one tap; settings lives in the top bar.
+  const mobileNavigation = navigation.filter((item) => item.href !== '/settings');
 
   const isActive = (path: string) => {
     if (path === '/') return location.pathname === '/';
@@ -142,6 +147,13 @@ export const TeacherLayout: React.FC = () => {
             <Badge variant="success" size="sm" className="hidden sm:inline-flex">
               Authenticated
             </Badge>
+            <Link
+              to="/settings"
+              aria-label="Settings"
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+            >
+              <Settings className="h-5 w-5" />
+            </Link>
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
               {initials}
             </div>
@@ -155,7 +167,7 @@ export const TeacherLayout: React.FC = () => {
 
         {/* Mobile Bottom Navigation */}
         <nav className="fixed right-0 bottom-0 left-0 z-40 flex h-16 items-center justify-around border-t border-slate-200 bg-white lg:hidden">
-          {navigation.map((item) => {
+          {mobileNavigation.map((item) => {
             const active = isActive(item.href);
             const Icon = item.icon;
             return (

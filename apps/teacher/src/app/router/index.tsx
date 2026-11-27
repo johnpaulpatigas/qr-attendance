@@ -31,6 +31,9 @@ const ReportsPage = lazy(() =>
 const LoginPage = lazy(() =>
   import('../../pages/LoginPage').then((m) => ({ default: m.LoginPage }))
 );
+const SettingsPage = lazy(() =>
+  import('../../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
 
 const SuspendedRoute = ({ children }: { children: React.ReactNode }) => (
   <ErrorBoundary>
@@ -108,6 +111,14 @@ export const router = createBrowserRouter([
         element: (
           <SuspendedRoute>
             <ReportsPage />
+          </SuspendedRoute>
+        ),
+      },
+      {
+        path: 'settings',
+        element: (
+          <SuspendedRoute>
+            <SettingsPage />
           </SuspendedRoute>
         ),
       },

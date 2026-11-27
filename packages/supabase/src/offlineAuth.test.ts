@@ -5,6 +5,7 @@ import {
   verifyOfflineAuthCredentials,
   getStoredOfflineUser,
   clearOfflineAuthSession,
+  updateOfflineAuthProfile,
 } from './offlineAuth';
 import type { UserProfile } from '@qr-attendance/types';
 
@@ -99,6 +100,22 @@ describe('Offline Authentication Service', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('different account');
+  });
+
+  it('updates the cached profile without invalidating the stored credentials', async () => {
+    await saveOfflineAuthCredentials(
+      prefix,
+      'teacher@mnhs.edu.ph',
+      'Password123',
+      mockProfile,
+      mockProfile.id
+    );
+
+    updateOfflineAuthProfile(prefix, { ...mockProfile, full_name: 'Maria Santos' });
+
+    const result = await verifyOfflineAuthCredentials(prefix, 'teacher@mnhs.edu.ph', 'Password123');
+    expect(result.success).toBe(true);
+    expect(result.profile?.full_name).toBe('Maria Santos');
   });
 
   it('retrieves active offline session and clears on logout', async () => {

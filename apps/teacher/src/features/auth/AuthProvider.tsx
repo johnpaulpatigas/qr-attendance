@@ -312,6 +312,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsOfflineAuth(false);
   };
 
+  const updateProfile = useCallback((nextProfile: UserProfile) => {
+    setProfile(nextProfile);
+    AppStorage.setJSON(CACHE_PROFILE_KEY, nextProfile);
+  }, []);
+
   const resetPassword = async (email: string): Promise<{ error: Error | null }> => {
     try {
       const { error } = await withNetworkTimeout(
@@ -339,6 +344,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithEmail,
         signOut,
         resetPassword,
+        updateProfile,
       }}
     >
       {children}
