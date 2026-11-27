@@ -20,6 +20,23 @@ interface StudentQueryResult {
 }
 
 /**
+ * Builds the Edge Function request. Status is deliberately excluded: the Edge
+ * Function derives it from the scan time so a browser cannot choose the result.
+ */
+export function buildRecordAttendanceRequest(payload: RecordAttendancePayload) {
+  return {
+    qr_payload: payload.qr_payload,
+    class_id: payload.class_id,
+    session_id: payload.session_id,
+    attendance_date: payload.attendance_date,
+    attendance_type: payload.attendance_type || payload.session_type || 'time_in',
+    recorded_at: payload.recorded_at,
+    subject_name: payload.subject_name ?? null,
+    client_event_id: payload.client_event_id,
+  };
+}
+
+/**
  * Calculates standard attendance status based on session type, date, and scan time.
  * - Time In cutoff: 7:45 AM of the attendance date. Scans after 7:45 AM are marked 'late'.
  * - Time Out: Always marked 'present'.
@@ -74,6 +91,7 @@ function handleOfflineQueueing(
     session_type: effectiveType,
     attendance_type: effectiveType,
     status: finalStatus,
+    recorded_at: scanTime.toISOString(),
   };
 
   enqueueScan(updatedPayload, {
@@ -142,7 +160,7 @@ export async function submitAttendanceScan(
   try {
     const { data, error } = await withNetworkTimeout(
       client.functions.invoke<RecordAttendanceResponse>('record-attendance', {
-        body: payload,
+        body: buildRecordAttendanceRequest(payload),
       }),
       3500
     );

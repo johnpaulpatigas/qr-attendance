@@ -143,7 +143,14 @@ supabase migration apply 20260820000002_create_class_sections.sql
 supabase migration apply 20260820000003_create_students_and_parents.sql
 supabase migration apply 20260820000004_create_attendance_and_events.sql
 supabase migration apply 20260820000005_create_device_tokens_and_notifications.sql
+supabase migration apply 20261127000001_create_health_checks.sql
+supabase migration apply 20261127000002_enforce_server_attendance_status.sql
 ```
+
+> **Attendance status authority:** `present` / `late` is derived by the
+> `record-attendance` Edge Function and enforced again by a database trigger for
+> every `qr_scan` record (including offline fallback inserts). Time-in cutoff is
+> `07:45:59.999 Asia/Manila`; manual records and corrections are unaffected.
 
 ---
 

@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.4';
+import { calculateAttendanceStatus, resolveScanTime } from './attendanceStatus.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,7 +14,8 @@ interface RecordAttendancePayload {
   attendance_date: string;
   session_type?: 'time_in' | 'time_out';
   attendance_type?: 'time_in' | 'time_out';
-  status?: 'present' | 'late' | 'absent' | 'excused';
+  /** Original client scan time, used for offline scans. Never trusted for status. */
+  recorded_at?: string;
   client_event_id?: string;
   subject_name?: string | null;
 }
@@ -83,11 +85,26 @@ serve(async (req) => {
       attendance_date,
       session_type,
       attendance_type,
-      status = 'present',
+      recorded_at,
       subject_name,
     } = body;
 
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(attendance_date || '')) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          status: 'invalid_date',
+          message: 'Invalid attendance date format. Expected YYYY-MM-DD.',
+        }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const effectiveType: 'time_in' | 'time_out' = attendance_type || session_type || 'time_in';
+    // Status and recorded time are decided here, never accepted from the browser.
+    const serverNow = new Date();
+    const scanTime = resolveScanTime(attendance_date, recorded_at, serverNow);
+    const authoritativeStatus = calculateAttendanceStatus(effectiveType, attendance_date, scanTime);
 
     if (profile.role !== 'admin') {
       const { data: classSection, error: classError } = await supabase
@@ -276,10 +293,10 @@ serve(async (req) => {
       attendance_date: attendance_date,
       attendance_type: effectiveType,
       subject_name: subject_name || null,
-      status: status,
+      status: authoritativeStatus,
       recorded_by: user.id,
       source: 'qr_scan',
-      recorded_at: new Date().toISOString(),
+      recorded_at: scanTime.toISOString(),
     };
 
     const { data: attendanceRecord, error: insertError } = await supabase
@@ -318,12 +335,16 @@ serve(async (req) => {
       student_id: student.id,
       teacher_id: user.id,
       event_type: 'scanned',
-      timestamp: new Date().toISOString(),
+      timestamp: scanTime.toISOString(),
       metadata: {
         source: 'qr_scan',
         attendance_type: effectiveType,
         session_type: effectiveType,
+        status: authoritativeStatus,
         teacher_name: profile.full_name,
+        // Offline scans legitimately arrive late; flag older client timestamps
+        // so backdated scans remain visible in the audit trail.
+        backdated_scan: serverNow.getTime() - scanTime.getTime() > 5 * 60 * 1000,
       },
     });
 
@@ -333,7 +354,7 @@ serve(async (req) => {
           body: {
             student_id: student.id,
             attendance_id: attendanceRecord.id,
-            status: status,
+            status: authoritativeStatus,
             attendance_type: effectiveType,
             recorded_at: attendanceRecord.recorded_at,
           },
@@ -343,13 +364,17 @@ serve(async (req) => {
       // Non-blocking notification dispatch
     }
 
-    const recordedTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const recordedTime = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(scanTime);
 
     return new Response(
       JSON.stringify({
         success: true,
         status: 'recorded',
-        message: `${studentFullName} marked ${typeLabel} at ${recordedTime}`,
+        message: `${studentFullName} marked ${authoritativeStatus.toUpperCase()} for ${typeLabel} at ${recordedTime}`,
         student: {
           id: student.id,
           lrn: student.lrn,

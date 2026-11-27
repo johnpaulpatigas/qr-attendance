@@ -8,7 +8,8 @@ export interface RecordAttendancePayload {
   session_type?: SessionType;
   attendance_type?: AttendanceType;
   subject_name?: string | null;
-  status?: AttendanceStatus; // Defaults to 'present' or calculated based on time
+  status?: AttendanceStatus; // Optimistic/offline display only; server recalculates for QR scans
+  recorded_at?: string; // Original scan time (ISO), needed when an offline scan is synced later
   source?: import('./attendance').AttendanceSource;
   notes?: string | null;
   recorded_by?: string;

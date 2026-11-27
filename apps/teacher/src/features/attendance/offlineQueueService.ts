@@ -437,7 +437,7 @@ export async function syncOfflineQueue(
                   subject_name: item.payload.subject_name || null,
                   status: item.payload.status || 'present',
                   recorded_by: item.payload.recorded_by || currentAuthUserId || '',
-                  recorded_at: item.scanned_at,
+                  recorded_at: item.payload.recorded_at || item.scanned_at,
                   source: 'qr_scan',
                 }),
                 3500
