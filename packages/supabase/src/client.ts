@@ -42,6 +42,17 @@ function getSupabaseAnonKey(configKey?: string): string {
   return getEnvVar('VITE_SUPABASE_ANON_KEY');
 }
 
+/**
+ * Returns true only when a real URL and anon key are available. Services that
+ * can operate without a backend must check this before issuing queries; the
+ * client itself falls back to placeholders to keep local development usable.
+ */
+export function hasSupabaseConfig(config?: SupabaseConfig): boolean {
+  return Boolean(
+    getSupabaseUrl(config?.supabaseUrl) && getSupabaseAnonKey(config?.supabaseAnonKey)
+  );
+}
+
 export function createSupabaseClient(config?: SupabaseConfig): TypedSupabaseClient {
   const url = getSupabaseUrl(config?.supabaseUrl);
   const key = getSupabaseAnonKey(config?.supabaseAnonKey);
