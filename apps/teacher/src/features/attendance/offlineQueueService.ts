@@ -17,6 +17,7 @@ import {
   findCachedStudentByQr,
 } from '@qr-attendance/supabase';
 import { isNetworkOnline, onNetworkStatusChange } from './networkManager';
+import { isServerSessionId, normalizeSessionType } from './sessionId';
 
 const QUEUE_STORAGE_KEY = 'mnhs_qr_attendance_offline_queue';
 const ROSTER_CACHE_KEY_PREFIX = 'mnhs_qr_roster_cache_';
@@ -300,14 +301,20 @@ export async function syncOfflineQueue(
       item.status = 'syncing';
 
       try {
+        // Legacy queued scans may carry morning/afternoon types and synthetic
+        // session ids; normalize before any server call or insert.
+        const effectiveType: SessionType = normalizeSessionType(
+          item.payload.attendance_type || item.payload.session_type
+        );
+        item.payload.attendance_type = effectiveType;
+        item.payload.session_type = effectiveType;
+
         let serverSessionId = item.payload.session_id;
 
-        // 1. Resolve or create attendance_sessions record on server if missing or offline-generated
-        if (!serverSessionId || serverSessionId.startsWith('offline_sess_')) {
+        // 1. Resolve or create attendance_sessions record on server if the id
+        // is missing or client-invented (offline_sess_..., fallback_..., etc.)
+        if (!isServerSessionId(serverSessionId)) {
           try {
-            const effectiveType: SessionType =
-              item.payload.attendance_type || item.payload.session_type || 'time_in';
-
             let sessionQuery = client
               .from('attendance_sessions')
               .select('id')
@@ -330,29 +337,28 @@ export async function syncOfflineQueue(
               serverSessionId = serverSession.id;
               item.payload.session_id = serverSession.id;
             } else {
-              const teacherId =
-                item.payload.recorded_by ||
-                currentAuthUserId ||
-                '00000000-0000-0000-0000-000000000000';
-              const { data: newSess, error: sessErr } = await withNetworkTimeout(
-                client
-                  .from('attendance_sessions')
-                  .insert({
-                    class_id: item.payload.class_id,
-                    teacher_id: teacherId,
-                    attendance_date: item.payload.attendance_date,
-                    session_type: effectiveType,
-                    subject_name: item.payload.subject_name || null,
-                    started_at: item.scanned_at || new Date().toISOString(),
-                  })
-                  .select('id')
-                  .single(),
-                3500
-              );
+              const teacherId = item.payload.recorded_by || currentAuthUserId;
+              if (teacherId && isServerSessionId(teacherId)) {
+                const { data: newSess, error: sessErr } = await withNetworkTimeout(
+                  client
+                    .from('attendance_sessions')
+                    .insert({
+                      class_id: item.payload.class_id,
+                      teacher_id: teacherId,
+                      attendance_date: item.payload.attendance_date,
+                      session_type: effectiveType,
+                      subject_name: item.payload.subject_name || null,
+                      started_at: item.scanned_at || new Date().toISOString(),
+                    })
+                    .select('id')
+                    .single(),
+                  3500
+                );
 
-              if (!sessErr && newSess) {
-                serverSessionId = newSess.id;
-                item.payload.session_id = newSess.id;
+                if (!sessErr && newSess) {
+                  serverSessionId = newSess.id;
+                  item.payload.session_id = newSess.id;
+                }
               }
             }
           } catch (sessionErr) {
@@ -362,11 +368,17 @@ export async function syncOfflineQueue(
 
         let isSynced = false;
 
-        // 2. Try Edge Function record-attendance
+        // 2. Try Edge Function record-attendance (strip synthetic session ids;
+        // the Edge Function resolves a server session when none is sent)
         try {
           const { data, error } = await withNetworkTimeout(
             client.functions.invoke<RecordAttendanceResponse>('record-attendance', {
-              body: item.payload,
+              body: {
+                ...item.payload,
+                session_id: isServerSessionId(item.payload.session_id)
+                  ? item.payload.session_id
+                  : undefined,
+              },
             }),
             3500
           );
@@ -424,14 +436,24 @@ export async function syncOfflineQueue(
             } | null;
 
             if (student) {
-              const effectiveType: SessionType =
-                item.payload.attendance_type || item.payload.session_type || 'time_in';
+              // attendance_session_id is a UUID column: a synthetic offline id
+              // (or the zero UUID) here is what produced
+              // `invalid input syntax for type uuid: "offline_sess_..."`.
+              if (!isServerSessionId(serverSessionId)) {
+                const msg = 'Attendance session could not be created on the server.';
+                summary.failed++;
+                summary.errors.push(`${item.student_name || 'Student'}: ${msg}`);
+                item.status = 'failed';
+                item.last_error = msg;
+                remainingQueue.push(item);
+                continue;
+              }
 
               const { error: insertError } = await withNetworkTimeout(
                 client.from('attendance').insert({
                   student_id: student.id,
                   class_id: item.payload.class_id || student.section_id,
-                  attendance_session_id: serverSessionId || '00000000-0000-0000-0000-000000000000',
+                  attendance_session_id: serverSessionId,
                   attendance_date: item.payload.attendance_date,
                   attendance_type: effectiveType,
                   subject_name: item.payload.subject_name || null,

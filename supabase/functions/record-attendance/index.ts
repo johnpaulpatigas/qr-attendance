@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.43.4';
 import { calculateAttendanceStatus, resolveScanTime } from './attendanceStatus.ts';
+import { isServerSessionId, normalizeSessionType } from './sessionId.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -100,7 +101,10 @@ serve(async (req) => {
       );
     }
 
-    const effectiveType: 'time_in' | 'time_out' = attendance_type || session_type || 'time_in';
+    // Offline queues from older builds may carry legacy morning/afternoon.
+    const effectiveType: 'time_in' | 'time_out' = normalizeSessionType(
+      attendance_type || session_type
+    );
     // Status and recorded time are decided here, never accepted from the browser.
     const serverNow = new Date();
     const scanTime = resolveScanTime(attendance_date, recorded_at, serverNow);
@@ -258,14 +262,21 @@ serve(async (req) => {
     }
 
     let serverSessionId = session_id;
-    if (!serverSessionId || serverSessionId.startsWith('offline_sess_')) {
-      const { data: sessionData } = await supabase
+    // Any non-UUID id is client-invented (offline_sess_..., fallback_..., ...)
+    // and must be resolved to a real server session before the insert below.
+    if (!isServerSessionId(serverSessionId)) {
+      let sessionQuery = supabase
         .from('attendance_sessions')
         .select('id')
         .eq('class_id', class_id)
         .eq('attendance_date', attendance_date)
-        .eq('session_type', effectiveType)
-        .maybeSingle();
+        .eq('session_type', effectiveType);
+
+      sessionQuery = subject_name
+        ? sessionQuery.eq('subject_name', subject_name)
+        : sessionQuery.is('subject_name', null);
+
+      const { data: sessionData } = await sessionQuery.maybeSingle();
 
       if (sessionData) {
         serverSessionId = sessionData.id;
@@ -277,6 +288,7 @@ serve(async (req) => {
             teacher_id: user.id,
             attendance_date: attendance_date,
             session_type: effectiveType,
+            subject_name: subject_name || null,
             started_at: new Date().toISOString(),
           })
           .select('id')
@@ -284,6 +296,17 @@ serve(async (req) => {
 
         serverSessionId = newSession?.id;
       }
+    }
+
+    if (!isServerSessionId(serverSessionId)) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          status: 'error',
+          message: 'Could not create an attendance session for this class and date.',
+        }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     const newAttendance = {

@@ -18,6 +18,7 @@ import type {
 } from '@qr-attendance/types';
 import { getCachedClassRoster, getQueuedScans } from './offlineQueueService';
 import { isNetworkOnline } from './networkManager';
+import { isServerSessionId, normalizeSessionType } from './sessionId';
 
 const SECTIONS_CACHE_KEY = 'teacher_cached_sections';
 const SESSION_CACHE_PREFIX = 'teacher_cached_session_';
@@ -246,6 +247,9 @@ export async function getOrCreateAttendanceSession(
   subjectName?: string | null
 ): Promise<AttendanceSession | null> {
   if (!classId) return null;
+  // Legacy callers/caches may pass morning/afternoon; only time_in/time_out
+  // exist in the database now.
+  sessionType = normalizeSessionType(sessionType);
   const client = getSupabaseClient();
   const subjPart = subjectName ? `_${subjectName.replace(/\s+/g, '_')}` : '';
   const cacheKey = `${SESSION_CACHE_PREFIX}${classId}_${attendanceDate}_${sessionType}${subjPart}`;
@@ -323,9 +327,11 @@ export async function getOrCreateAttendanceSession(
     }
   }
 
-  // Offline fallback: check local cache or construct offline session object
+  // Offline fallback: check local cache or construct offline session object.
+  // Only a cached server (UUID) session is reusable; stale synthetic ids
+  // cached by older builds must never be handed back out.
   const cached = AppStorage.getJSON<AttendanceSession | null>(cacheKey, null);
-  if (cached) return cached;
+  if (cached && isServerSessionId(cached.id)) return cached;
 
   const offlineSession: AttendanceSession = {
     id: `offline_sess_${classId}_${attendanceDate}_${sessionType}${subjPart}`,
@@ -440,8 +446,10 @@ export async function fetchSessionRecords(
   const client = getSupabaseClient();
   const cacheKey = `${RECORDS_CACHE_PREFIX}${sessionId}`;
 
+  // Any non-UUID id (offline_sess_..., fallback_..., manual_sess_...) must
+  // never be used as a filter on the UUID attendance_session_id column.
   const isSyntheticOffline =
-    sessionId.startsWith('offline_sess_') || sessionId === '00000000-0000-0000-0000-000000000000';
+    !isServerSessionId(sessionId) || sessionId === '00000000-0000-0000-0000-000000000000';
 
   if (isSyntheticOffline || !isNetworkOnline()) {
     const memRecords = AppStorage.getJSON<AttendanceRecordWithStudent[]>(cacheKey, []);

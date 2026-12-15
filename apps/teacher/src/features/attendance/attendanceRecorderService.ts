@@ -8,6 +8,7 @@ import type {
 import { parseQrPayload } from '@qr-attendance/validation';
 import { enqueueScan, findCachedStudent } from './offlineQueueService';
 import { isNetworkOnline } from './networkManager';
+import { isServerSessionId, normalizeSessionType } from './sessionId';
 
 interface StudentQueryResult {
   id: string;
@@ -27,9 +28,11 @@ export function buildRecordAttendanceRequest(payload: RecordAttendancePayload) {
   return {
     qr_payload: payload.qr_payload,
     class_id: payload.class_id,
-    session_id: payload.session_id,
+    // Never forward a client-invented session id: the Edge Function resolves
+    // a server session when session_id is absent.
+    session_id: isServerSessionId(payload.session_id) ? payload.session_id : undefined,
     attendance_date: payload.attendance_date,
-    attendance_type: payload.attendance_type || payload.session_type || 'time_in',
+    attendance_type: normalizeSessionType(payload.attendance_type || payload.session_type),
     recorded_at: payload.recorded_at,
     subject_name: payload.subject_name ?? null,
     client_event_id: payload.client_event_id,
@@ -72,7 +75,9 @@ function handleOfflineQueueing(
     ? `${cachedStudent.first_name} ${cachedStudent.last_name}`
     : 'Student';
   const scanTime = new Date();
-  const effectiveType: SessionType = payload.attendance_type || payload.session_type || 'time_in';
+  const effectiveType: SessionType = normalizeSessionType(
+    payload.attendance_type || payload.session_type
+  );
   const typeLabel = effectiveType === 'time_in' ? 'TIME IN' : 'TIME OUT';
   const finalStatus =
     payload.status || calculateAttendanceStatus(effectiveType, payload.attendance_date, scanTime);
@@ -207,7 +212,9 @@ export async function submitAttendanceScan(
       };
     }
 
-    const effectiveType: SessionType = payload.attendance_type || payload.session_type || 'time_in';
+    const effectiveType: SessionType = normalizeSessionType(
+      payload.attendance_type || payload.session_type
+    );
     const typeLabel = effectiveType === 'time_in' ? 'TIME IN' : 'TIME OUT';
 
     const { data: existingAttendance } = await withNetworkTimeout(
@@ -247,22 +254,26 @@ export async function submitAttendanceScan(
       }
     }
 
-    if (!teacherId) {
-      teacherId = 'teacher';
+    // teacher_id / recorded_by are UUID columns: without a real teacher id the
+    // scan cannot be written directly, so queue it for sync instead.
+    if (!teacherId || !isServerSessionId(teacherId)) {
+      return handleOfflineQueueing(payload, 'Saved Offline');
     }
 
     let serverSessionId = payload.session_id;
-    if (!serverSessionId || serverSessionId.startsWith('offline_sess_')) {
-      const { data: existingSession } = await withNetworkTimeout(
-        client
-          .from('attendance_sessions')
-          .select('id')
-          .eq('class_id', payload.class_id || student.section_id)
-          .eq('attendance_date', payload.attendance_date)
-          .eq('session_type', effectiveType)
-          .maybeSingle(),
-        3000
-      );
+    if (!isServerSessionId(serverSessionId)) {
+      let sessionQuery = client
+        .from('attendance_sessions')
+        .select('id')
+        .eq('class_id', payload.class_id || student.section_id)
+        .eq('attendance_date', payload.attendance_date)
+        .eq('session_type', effectiveType);
+
+      sessionQuery = payload.subject_name
+        ? sessionQuery.eq('subject_name', payload.subject_name)
+        : sessionQuery.is('subject_name', null);
+
+      const { data: existingSession } = await withNetworkTimeout(sessionQuery.maybeSingle(), 3000);
 
       if (existingSession) {
         serverSessionId = existingSession.id;
@@ -275,14 +286,21 @@ export async function submitAttendanceScan(
               teacher_id: teacherId,
               attendance_date: payload.attendance_date,
               session_type: effectiveType,
+              subject_name: payload.subject_name || null,
               started_at: new Date().toISOString(),
             })
             .select('id')
             .single(),
           3000
         );
-        serverSessionId = createdSession?.id || `fallback_${Date.now()}`;
+        serverSessionId = createdSession?.id;
       }
+    }
+
+    // Never insert a client-invented id into the UUID attendance_session_id
+    // column (that is the "invalid input syntax for type uuid" scan error).
+    if (!isServerSessionId(serverSessionId)) {
+      return handleOfflineQueueing(payload, 'Saved Offline');
     }
 
     const scanTime = new Date();

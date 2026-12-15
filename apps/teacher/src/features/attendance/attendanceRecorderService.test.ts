@@ -45,4 +45,30 @@ describe('buildRecordAttendanceRequest', () => {
     expect(request.recorded_at).toBe('2026-08-21T00:05:00.000Z');
     expect(request.attendance_type).toBe('time_in');
   });
+
+  it('strips client-invented session ids so they never reach a UUID column', () => {
+    const request = buildRecordAttendanceRequest({
+      qr_payload: 'ATTENDANCE:student-uuid',
+      class_id: '594edfee-1125-460b-84f0-3e359eff8415',
+      session_id: 'offline_sess_594edfee-1125-460b-84f0-3e359eff8415_2026-12-15_afternoon',
+      attendance_date: '2026-12-15',
+    });
+
+    expect(request.session_id).toBeUndefined();
+  });
+
+  it('keeps a real server session UUID and normalizes legacy types', () => {
+    const serverSessionId = '594edfee-1125-460b-84f0-3e359eff8415';
+    const request = buildRecordAttendanceRequest({
+      qr_payload: 'ATTENDANCE:student-uuid',
+      class_id: 'class-uuid',
+      session_id: serverSessionId,
+      attendance_date: '2026-12-15',
+      // Legacy values persisted by older builds; cast like a stored payload.
+      attendance_type: 'afternoon' as never,
+    });
+
+    expect(request.session_id).toBe(serverSessionId);
+    expect(request.attendance_type).toBe('time_out');
+  });
 });

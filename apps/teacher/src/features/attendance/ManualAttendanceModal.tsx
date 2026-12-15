@@ -4,6 +4,7 @@ import type { AttendanceStatus, SessionType, StudentWithSection } from '@qr-atte
 import { getSupabaseClient } from '@qr-attendance/supabase';
 import { useAuth } from '../auth';
 import { enqueueScan } from './offlineQueueService';
+import { isServerSessionId } from './sessionId';
 
 export interface ManualAttendanceModalProps {
   isOpen: boolean;
@@ -51,8 +52,10 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
       const client = getSupabaseClient();
       const studentId = selectedStudentId || students[0]?.id;
 
-      // Resolve session for target class, date, and attendance_type
-      let resolvedSessionId = sessionId;
+      // Resolve session for target class, date, and attendance_type. Only a
+      // real server UUID may be used; a passed-in synthetic offline id must
+      // be re-resolved below instead of reaching the UUID column.
+      let resolvedSessionId = isServerSessionId(sessionId) ? sessionId : undefined;
       const { data: sessData } = await client
         .from('attendance_sessions')
         .select('id')
@@ -63,12 +66,12 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
 
       if (sessData) {
         resolvedSessionId = sessData.id;
-      } else {
+      } else if (user?.id) {
         const { data: createdSess } = await client
           .from('attendance_sessions')
           .insert({
             class_id: classId,
-            teacher_id: user?.id || 'teacher',
+            teacher_id: user.id,
             attendance_date: attendanceDate,
             session_type: attendanceType,
             started_at: new Date().toISOString(),
@@ -78,8 +81,11 @@ export const ManualAttendanceModal: React.FC<ManualAttendanceModalProps> = ({
         if (createdSess) resolvedSessionId = createdSess.id;
       }
 
-      if (!resolvedSessionId) {
-        resolvedSessionId = `manual_sess_${Date.now()}`;
+      // No server session resolved: throw so the catch block queues this
+      // record offline. Inventing an id here (e.g. manual_sess_...) would
+      // fail against the UUID attendance_session_id column.
+      if (!isServerSessionId(resolvedSessionId)) {
+        throw new Error('Could not resolve a server attendance session for this class and date.');
       }
 
       const attendanceData = {
